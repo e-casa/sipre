@@ -1,0 +1,43 @@
+# Dependencies and generated builds
+node_modules/
+dist/
+dist-local/
+build/
+
+# Environment files and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Runtime data, uploads and exports
+uploads/
+data/
+dados_estudantes.csv
+*.sqlite
+*.sqlite3
+*.db
+*.sql.gz
+*.dump
+*.backup
+
+# Logs and process files
+*.log
+logs/
+*.pid
+.pm2/
+
+# Archives and local backups
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.bak
+
+# Editor and operating-system files
+.DS_Store
+.idea/
+.vscode/
