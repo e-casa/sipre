@@ -11,15 +11,19 @@ import {
 } from '@/components/ui/select';
 import { toast } from 'sonner';
 import {
-  AlertTriangle, UserPlus, FileSpreadsheet, FileText, ArrowLeft, CheckCircle2, Lock,
+  Accessibility, AlertTriangle, ArrowLeft, ArrowRightLeft, CheckCircle2,
+  FileSpreadsheet, FileText, Lock, Unlock, UserPlus,
 } from 'lucide-react';
 import ModalAlunoNovo from '@/components/modais/ModalAlunoNovo';
-import ModalFaltaMuito from '@/components/modais/ModalFaltaMuito';
+import ModalEducacaoEspecial from '@/components/modais/ModalEducacaoEspecial';
 import ModalRemanejamento from '@/components/modais/ModalRemanejamento';
 import ModalFinalizarEscola from '@/components/modais/ModalFinalizarEscola';
+import ModalReabrir from '@/components/modais/ModalReabrir';
+import ModalSituacaoFrequencia from '@/components/modais/ModalSituacaoFrequencia';
+import { useAuth } from '@/hooks/useAuth';
 
 type Estudante = {
-  id_estudante: number;
+  id_estudante: number | null;
   nome_completo: string;
   turma_original: string;
   ano_escolaridade: string | null;
@@ -27,7 +31,12 @@ type Estudante = {
   id_registro: number | null;
   situacao_censo: string | null;
   caso_conferencia: number | null;
+  estudante_novo?: number | boolean;
+  cadastro_status?: 'completo' | 'incompleto';
 };
+
+type SituacaoFrequencia = 'baixa_frequencia' | 'faltas_consecutivas' | 'nunca_frequentou' |
+  'atendimento_domiciliar' | 'desistente' | 'abandono';
 
 type Escola = { id_escola: number; nome_escola: string };
 type Fechamento = {
@@ -35,18 +44,29 @@ type Fechamento = {
   pendentes: number;
   total_base: number;
   pode_finalizar: boolean;
+  pendencias_ativas?: number;
+  pendencias_criticas?: number;
+  cadastros_incompletos?: number;
 };
 
 const SITUACOES = [
   { v: 'presente', label: 'Presente', color: 'bg-emerald-600 text-white border-emerald-700' },
   { v: 'ausente', label: 'Ausente', color: 'bg-amber-500 text-white border-amber-600' },
-  { v: 'falta_muito', label: 'Falta muito', color: 'bg-orange-600 text-white border-orange-700' },
-  { v: 'nunca_frequentou', label: 'Nunca freq.', color: 'bg-rose-600 text-white border-rose-700' },
-  { v: 'remanejado_turma', label: 'Remanejado', color: 'bg-indigo-600 text-white border-indigo-700' },
-  { v: 'transferido_escola', label: 'Transferido', color: 'bg-slate-600 text-white border-slate-700' },
+  { v: 'baixa_frequencia', label: 'Baixa frequência', color: 'bg-orange-500 text-white border-orange-600' },
+  { v: 'faltas_consecutivas', label: 'Faltas consecutivas', color: 'bg-orange-700 text-white border-orange-800' },
+  { v: 'nunca_frequentou', label: 'Nunca frequentou', color: 'bg-rose-600 text-white border-rose-700' },
+  { v: 'atendimento_domiciliar', label: 'Atend. domiciliar', color: 'bg-cyan-700 text-white border-cyan-800' },
+  { v: 'desistente', label: 'Desistência', color: 'bg-slate-600 text-white border-slate-700' },
+  { v: 'abandono', label: 'Abandono', color: 'bg-rose-800 text-white border-rose-900' },
 ];
 
+const SITUACOES_COM_DETALHES = new Set<SituacaoFrequencia>([
+  'baixa_frequencia', 'faltas_consecutivas', 'nunca_frequentou',
+  'atendimento_domiciliar', 'desistente', 'abandono',
+]);
+
 export default function RegistroCenso() {
+  const { usuario } = useAuth();
   const { id_escola } = useParams<{ id_escola: string }>();
   const idEscolaNum = Number(id_escola);
 
@@ -60,8 +80,10 @@ export default function RegistroCenso() {
   // estados de modais
   const [modalNovo, setModalNovo] = useState(false);
   const [modalFinalizar, setModalFinalizar] = useState(false);
-  const [modalFalta, setModalFalta] = useState<Estudante | null>(null);
+  const [modalReabrir, setModalReabrir] = useState(false);
+  const [modalFrequencia, setModalFrequencia] = useState<{ estudante: Estudante; situacao: SituacaoFrequencia } | null>(null);
   const [modalRemanej, setModalRemanej] = useState<Estudante | null>(null);
+  const [modalEducacaoEspecial, setModalEducacaoEspecial] = useState<Estudante | null>(null);
 
   async function carregarTudo() {
     const [esc, fec, ts] = await Promise.all([
@@ -92,9 +114,13 @@ export default function RegistroCenso() {
       toast.error('Escola finalizada — bloqueada para edição');
       return;
     }
-    // Situações com modal próprio
-    if (sit === 'falta_muito') return setModalFalta(e);
-    if (sit === 'remanejado_turma') return setModalRemanej(e);
+    if (!e.id_estudante) {
+      toast.info('O aluno novo já foi registrado pelo formulário de inclusão. Ajustes ficam na fila de pendências.');
+      return;
+    }
+    if (SITUACOES_COM_DETALHES.has(sit as SituacaoFrequencia)) {
+      return setModalFrequencia({ estudante: e, situacao: sit as SituacaoFrequencia });
+    }
 
     try {
       await api('/api/censo', {
@@ -130,6 +156,7 @@ export default function RegistroCenso() {
             <p className="text-sm text-slate-500">
               {fechamento.total_base - fechamento.pendentes}/{fechamento.total_base} estudantes registrados
               {fechamento.pendentes > 0 && ` · ${fechamento.pendentes} pendentes`}
+              {!!fechamento.pendencias_ativas && ` · ${fechamento.pendencias_ativas} acompanhamentos abertos`}
             </p>
           )}
         </div>
@@ -156,9 +183,16 @@ export default function RegistroCenso() {
             </Button>
           )}
           {finalizada && (
-            <Badge variant="default" className="bg-emerald-600 text-white px-3 py-1.5">
-              <Lock className="w-3 h-3 mr-1" /> Finalizada
-            </Badge>
+            <>
+              <Badge variant="default" className="bg-emerald-600 text-white px-3 py-1.5">
+                <Lock className="w-3 h-3 mr-1" /> Finalizada
+              </Badge>
+              {usuario?.perfil === 'admin' && (
+                <Button variant="outline" onClick={() => setModalReabrir(true)}>
+                  <Unlock className="w-4 h-4 mr-2" /> Reabrir
+                </Button>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -195,32 +229,45 @@ export default function RegistroCenso() {
         <CardContent>
           <div className="space-y-2">
             {estudantes.map(e => (
-              <div key={e.id_estudante}
+              <div key={e.id_estudante ?? `novo-${e.id_registro}`}
                 className="flex items-center gap-3 p-3 border rounded-md flex-wrap">
                 <div className="flex-1 min-w-[200px]">
                   <div className="font-medium">{e.nome_completo}</div>
                   <div className="text-xs text-slate-500">
                     {e.turma_original}
                     {e.pcd_base === 'sim' && ' · PcD'}
+                    {!!e.estudante_novo && ' · aluno incluído durante a coleta'}
                   </div>
+                  {!!e.estudante_novo && <Badge variant="secondary" className="mt-1">Cadastro {e.cadastro_status || 'novo'}</Badge>}
                 </div>
 
-                <div className="flex flex-wrap gap-1">
-                  {SITUACOES.map(s => (
-                    <button
-                      key={s.v}
-                      disabled={finalizada}
-                      onClick={() => clicarSituacao(e, s.v)}
-                      className={`px-3 py-1.5 rounded-md text-xs font-medium border transition-all ${
-                        e.situacao_censo === s.v
-                          ? s.color
-                          : 'bg-white hover:bg-slate-50 text-slate-700 disabled:opacity-50'
-                      }`}
-                    >
-                      {s.label}
-                    </button>
-                  ))}
-                </div>
+                {!e.estudante_novo && (
+                  <div className="flex flex-wrap gap-1">
+                    {SITUACOES.map(s => (
+                      <button
+                        key={s.v}
+                        disabled={finalizada}
+                        onClick={() => clicarSituacao(e, s.v)}
+                        className={`px-3 py-1.5 rounded-md text-xs font-medium border transition-all ${
+                          e.situacao_censo === s.v
+                            ? s.color
+                            : 'bg-white hover:bg-slate-50 text-slate-700 disabled:opacity-50'
+                        }`}
+                      >
+                        {s.label}
+                      </button>
+                    ))}
+                    <Button size="sm" variant="outline" disabled={finalizada} onClick={() => setModalRemanej(e)}>
+                      <ArrowRightLeft className="w-3 h-3 mr-1" /> Movimentar
+                    </Button>
+                    <Button size="sm" variant="outline" disabled={finalizada} onClick={() => {
+                      if (!e.id_registro) return toast.info('Defina primeiro a situação do estudante.');
+                      setModalEducacaoEspecial(e);
+                    }}>
+                      <Accessibility className="w-3 h-3 mr-1" /> Educação Especial
+                    </Button>
+                  </div>
+                )}
 
                 {!!e.caso_conferencia && (
                   <Badge variant="destructive" className="gap-1">
@@ -253,16 +300,17 @@ export default function RegistroCenso() {
         nomeEscola={escola?.nome_escola || ''}
         onFinalizado={() => { carregarTudo(); }}
       />
-      {modalFalta && (
-        <ModalFaltaMuito
-          open={!!modalFalta}
-          onOpenChange={(v) => !v && setModalFalta(null)}
-          idEstudante={modalFalta.id_estudante}
-          nomeEstudante={modalFalta.nome_completo}
-          onSalvo={() => { carregarEstudantes(); recarregarFechamento(); setModalFalta(null); }}
+      {modalFrequencia && modalFrequencia.estudante.id_estudante && (
+        <ModalSituacaoFrequencia
+          open={!!modalFrequencia}
+          onOpenChange={(v) => !v && setModalFrequencia(null)}
+          idEstudante={modalFrequencia.estudante.id_estudante}
+          nomeEstudante={modalFrequencia.estudante.nome_completo}
+          situacao={modalFrequencia.situacao}
+          onSalvo={() => { carregarEstudantes(); recarregarFechamento(); setModalFrequencia(null); }}
         />
       )}
-      {modalRemanej && (
+      {modalRemanej && modalRemanej.id_estudante && (
         <ModalRemanejamento
           open={!!modalRemanej}
           onOpenChange={(v) => !v && setModalRemanej(null)}
@@ -273,6 +321,22 @@ export default function RegistroCenso() {
           onSalvo={() => { carregarEstudantes(); recarregarFechamento(); setModalRemanej(null); }}
         />
       )}
+      {modalEducacaoEspecial && modalEducacaoEspecial.id_estudante && (
+        <ModalEducacaoEspecial
+          open={!!modalEducacaoEspecial}
+          onOpenChange={(v) => !v && setModalEducacaoEspecial(null)}
+          idEstudante={modalEducacaoEspecial.id_estudante}
+          nomeEstudante={modalEducacaoEspecial.nome_completo}
+          onSalvo={() => { carregarEstudantes(); setModalEducacaoEspecial(null); }}
+        />
+      )}
+      <ModalReabrir
+        open={modalReabrir}
+        onOpenChange={setModalReabrir}
+        idEscola={idEscolaNum}
+        nomeEscola={escola?.nome_escola || ''}
+        onReaberto={carregarTudo}
+      />
     </div>
   );
 }

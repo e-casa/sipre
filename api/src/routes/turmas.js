@@ -72,8 +72,22 @@ router.post('/:id_escola/:turma/finalizar', async (req, res, next) => {
       });
     }
 
-    // Conferência NÃO bloqueia mais a finalização — é uma camada de revisão
-    // paralela que admin trata depois. Só verificamos se TODO aluno foi registrado.
+    const [[bloqueios]] = await conn.query(
+      `SELECT COUNT(*) AS bloqueios
+         FROM sipre_pendencias p
+         LEFT JOIN sipre_estudantes_base eb ON eb.id_estudante = p.id_estudante
+         LEFT JOIN sipre_registros_censo rc ON rc.id_registro = p.id_registro
+        WHERE p.id_escola = ?
+          AND COALESCE(eb.turma_original, rc.turma_original) = ?
+          AND p.status IN ('aberta', 'em_analise', 'devolvida_escola')
+          AND p.prioridade IN ('alta', 'critica')`,
+      [idEscola, turma],
+    );
+    if (bloqueios.bloqueios > 0) {
+      return res.status(409).json({
+        error: `Resolva ${bloqueios.bloqueios} pendência(s) prioritária(s) desta turma antes de finalizar`,
+      });
+    }
 
     await conn.beginTransaction();
 

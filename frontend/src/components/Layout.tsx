@@ -4,8 +4,9 @@ import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import {
   LayoutDashboard, School, AlertTriangle, Users, ScrollText,
-  LogOut, FileSpreadsheet,
+  LogOut, FileSpreadsheet, ClipboardList,
 } from 'lucide-react';
+import ConnectionBanner from '@/components/ConnectionBanner';
 
 export default function Layout() {
   const { usuario, logout } = useAuth();
@@ -14,6 +15,7 @@ export default function Layout() {
     { to: '/', label: 'Painel', Icon: LayoutDashboard, admin: true },
     { to: '/escolas', label: 'Escolas', Icon: School },
     { to: '/conferencia', label: 'Conferência', Icon: AlertTriangle, admin: true },
+    { to: '/pendencias', label: 'Pendências', Icon: ClipboardList },
     { to: '/usuarios', label: 'Usuários', Icon: Users, admin: true },
     { to: '/logs', label: 'Logs', Icon: ScrollText, admin: true },
     { to: '/importar', label: 'Importar CSV', Icon: FileSpreadsheet, admin: true },
@@ -67,6 +69,7 @@ export default function Layout() {
       </aside>
 
       <main className="flex-1 bg-slate-50 overflow-auto">
+        <ConnectionBanner />
         <Outlet />
       </main>
     </div>

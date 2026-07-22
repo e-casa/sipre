@@ -4,11 +4,13 @@ import { Link } from 'react-router-dom';
 import { api } from '@/lib/api';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
 import { AlertTriangle, ExternalLink } from 'lucide-react';
+import { toast } from 'sonner';
 
 type Item = {
   id_estudante: number | null;
@@ -29,10 +31,17 @@ type Escola = { id_escola: number; nome_escola: string };
 const SIT_LABEL: Record<string, string> = {
   presente: 'Presente',
   ausente: 'Ausente',
-  falta_muito: 'Falta muito',
-  nunca_frequentou: 'Nunca freq.',
+  baixa_frequencia: 'Baixa frequência',
+  faltas_consecutivas: 'Faltas consecutivas',
+  falta_muito: 'Frequência irregular',
+  nunca_frequentou: 'Nunca frequentou',
+  atendimento_domiciliar: 'Atendimento domiciliar',
+  desistente: 'Desistência',
+  abandono: 'Abandono',
   remanejado_turma: 'Remanejado',
   transferido_escola: 'Transferido',
+  transferido_rede: 'Transferido para outra rede',
+  transferencia_pendente: 'Transferência pendente',
 };
 
 export default function Conferencia() {
@@ -41,20 +50,35 @@ export default function Conferencia() {
   const [busca, setBusca] = useState('');
   const [itens, setItens] = useState<Item[]>([]);
 
-  useEffect(() => {
-    api<Escola[]>('/api/escolas').then(setEscolas);
-  }, []);
-
-  useEffect(() => {
-    api<{ dados: Item[] }>('/api/estudantes', {
+  async function carregar() {
+    const resposta = await api<{ dados: Item[] }>('/api/estudantes', {
       query: {
         apenas_conferencia: 'true',
         id_escola: escolaFiltro || undefined,
         busca: busca || undefined,
         limite: 500,
       },
-    }).then(r => setItens(r.dados));
+    });
+    setItens(resposta.dados);
+  }
+
+  useEffect(() => {
+    api<Escola[]>('/api/escolas').then(setEscolas);
+  }, []);
+
+  useEffect(() => {
+    carregar().catch((error) => toast.error(error.message));
   }, [escolaFiltro, busca]);
+
+  async function aceitar(idRegistro: number) {
+    try {
+      await api(`/api/censo/${idRegistro}/aceitar-conferencia`, { method: 'POST' });
+      toast.success('Caso marcado como conferido');
+      await carregar();
+    } catch (error: any) {
+      toast.error(error.message);
+    }
+  }
 
   return (
     <div className="p-6 space-y-4">
@@ -64,7 +88,7 @@ export default function Conferencia() {
           Casos para Conferência
         </h1>
         <p className="text-sm text-slate-500">
-          Estudantes marcados como "falta muito", "nunca frequentou" ou alunos novos não confirmados presencialmente.
+          Situações de frequência, movimentação e cadastros novos que precisam de uma segunda conferência.
         </p>
       </div>
 
@@ -109,6 +133,7 @@ export default function Conferencia() {
                   </div>
                 </div>
                 <Badge variant="secondary">{SIT_LABEL[i.situacao_censo] || i.situacao_censo}</Badge>
+                <Button size="sm" variant="outline" onClick={() => aceitar(i.id_registro)}>Conferido</Button>
                 <Link
                   to={`/escolas/${i.id_escola}`}
                   className="text-blue-600 hover:underline text-sm flex items-center gap-1"

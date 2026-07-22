@@ -50,6 +50,15 @@ npm run db:init
 npm run db:seed-admin
 ```
 
+Em um banco SIPRE já existente, aplique a migração das melhorias prioritárias antes de iniciar a nova versão:
+
+```bash
+cd api
+npm run db:migrate-prioridades
+```
+
+Essa migração adiciona o histórico de movimentações, múltiplas condições de Educação Especial, cadastros incompletos e o módulo de pendências. Faça backup do banco antes de aplicar qualquer migração fora do ambiente local.
+
 Use somente credenciais e dados de desenvolvimento no ambiente local. O banco de produção não deve ser conectado diretamente ao frontend ou à API em desenvolvimento.
 
 ## Produção
@@ -68,5 +77,6 @@ A publicação deve ser feita a partir de uma versão registrada no GitHub, com 
 - TypeScript do frontend: aprovado.
 - Sintaxe JavaScript da API: aprovada.
 - Endpoint local `/health`: aprovado.
+- Melhorias prioritárias: frequência detalhada, Educação Especial editável, cadastro simplificado com alerta de duplicidade, movimentações, pendências, reabertura auditada e rascunhos locais.
 - Dependências de produção do frontend: sem alertas no `npm audit` em 22/07/2026.
 - A API ainda possui alertas de dependências que devem ser tratados separadamente e testados antes de chegar à produção.

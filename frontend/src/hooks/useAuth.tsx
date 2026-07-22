@@ -47,7 +47,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   function logout() {
     setToken(null);
     setUsuario(null);
-    window.location.assign('/login');
+    window.location.assign(`${import.meta.env.BASE_URL}login`);
   }
 
   return <Ctx.Provider value={{ usuario, carregando, login, logout }}>{children}</Ctx.Provider>;

@@ -13,7 +13,8 @@
     "db:migrate-pcd": "node scripts/migration_002.js",
     "db:migrate-turmas": "node scripts/migration_003.js",
     "db:migrate-telefone-cec": "node scripts/migration_004.js",
-    "db:migrate-desistente": "node scripts/migration_005.js"
+    "db:migrate-desistente": "node scripts/migration_005.js",
+    "db:migrate-prioridades": "node scripts/migration_006.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

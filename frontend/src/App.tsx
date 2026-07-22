@@ -19,6 +19,7 @@ import Conferencia from '@/pages/Conferencia';
 import GestaoUsuarios from '@/pages/GestaoUsuarios';
 import Logs from '@/pages/Logs';
 import Importar from '@/pages/Importar';
+import Pendencias from '@/pages/Pendencias';
 
 // Em produção o Vite serve em /sipre/, então o BrowserRouter precisa do basename.
 // import.meta.env.BASE_URL é '/' em dev e '/sipre/' em prod (vem do vite.config.ts).
@@ -40,6 +41,7 @@ export default function App() {
             } />
             <Route path="escolas" element={<Escolas />} />
             <Route path="escolas/:id_escola" element={<RegistroCenso />} />
+            <Route path="pendencias" element={<Pendencias />} />
             <Route path="conferencia" element={
               <ProtegidoRoute adminOnly><Conferencia /></ProtegidoRoute>
             } />

@@ -146,12 +146,60 @@ router.get('/', async (req, res, next) => {
       [...params, limiteNum, offset]
     );
 
-    const [[{ total }]] = await pool.query(
+    const [[{ total: totalBase }]] = await pool.query(
       `SELECT COUNT(*) AS total ${sqlBase}`,
       params
     );
 
-    res.json({ dados: rows, total, pagina: Number(pagina), limite: limiteNum });
+    let novos = [];
+    let totalNovos = 0;
+    const podeIncluirNovos = situacao_censo !== 'sem_registro' &&
+      req.query.apenas_baixa_freq !== 'true' && req.query.baixa_freq_pendente !== 'true';
+
+    if (podeIncluirNovos) {
+      const novosWhere = ['rc.estudante_novo = 1'];
+      const novosParams = [];
+      if (idEscolaNum) { novosWhere.push('rc.id_escola = ?'); novosParams.push(idEscolaNum); }
+      if (turma) { novosWhere.push('(rc.turma_original = ? OR rc.turma_informada_censo = ?)'); novosParams.push(turma, turma); }
+      if (ano_escolaridade) { novosWhere.push('rc.ano_escolaridade = ?'); novosParams.push(ano_escolaridade); }
+      if (busca) { novosWhere.push('rc.novo_nome_completo LIKE ?'); novosParams.push(`%${busca}%`); }
+      if (situacao_censo) { novosWhere.push('rc.situacao_censo = ?'); novosParams.push(situacao_censo); }
+      if (apenas_conferencia === 'true') novosWhere.push('rc.caso_conferencia = 1');
+      if (pcd) { novosWhere.push('rc.pcd_censo = ?'); novosParams.push(pcd); }
+      if (possui_laudo) { novosWhere.push('rc.possui_laudo = ?'); novosParams.push(possui_laudo); }
+
+      [novos] = await pool.query(
+        `SELECT NULL AS id_estudante, rc.id_registro, rc.id_escola,
+                rc.novo_cpf AS cpf, rc.novo_matricula AS matricula,
+                rc.novo_nome_completo AS nome_completo,
+                rc.novo_data_nascimento AS data_nascimento,
+                rc.ano_escolaridade, rc.turma_original, rc.turma_informada_censo,
+                NULL AS situacao_base, 'nao_informado' AS pcd_base,
+                NULL AS cor_raca, NULL AS sexo, NULL AS presenca_fev, NULL AS presenca_mar,
+                NULL AS frequencia_1tri, NULL AS media_freq_calculada, NULL AS telefone_responsavel,
+                rc.situacao_censo, rc.estudante_novo, rc.confirmado_presencialmente,
+                rc.pcd_censo, rc.possui_laudo, rc.caso_conferencia,
+                rc.tipo_deficiencia, rc.possui_pei, rc.professor_apoio, rc.sala_recursos,
+                rc.pcd_adicionado_por_usuario, rc.qtd_faltas_periodo, rc.faltas_consecutivas,
+                rc.motivo_falta, rc.baixa_frequencia_justificativa,
+                rc.baixa_frequencia_verificada, rc.cadastro_status,
+                rc.observacoes, rc.registrado_em
+           FROM sipre_registros_censo rc
+          WHERE ${novosWhere.join(' AND ')}
+          ORDER BY rc.novo_nome_completo LIMIT 500`,
+        novosParams,
+      );
+      const [[countNovos]] = await pool.query(
+        `SELECT COUNT(*) AS total FROM sipre_registros_censo rc WHERE ${novosWhere.join(' AND ')}`,
+        novosParams,
+      );
+      totalNovos = countNovos.total;
+    }
+
+    const dados = [...rows, ...novos].sort((a, b) =>
+      String(a.nome_completo || '').localeCompare(String(b.nome_completo || ''), 'pt-BR')
+    );
+    res.json({ dados, total: totalBase + totalNovos, pagina: Number(pagina), limite: limiteNum });
   } catch (err) {
     next(err);
   }
@@ -163,6 +211,10 @@ router.get('/:id', async (req, res, next) => {
       `SELECT eb.*, rc.id_registro, rc.situacao_censo, rc.turma_informada_censo,
               rc.estudante_novo, rc.confirmado_presencialmente,
               rc.pcd_censo, rc.possui_laudo, rc.caso_conferencia,
+              rc.tipo_deficiencia, rc.possui_pei, rc.professor_apoio,
+              rc.sala_recursos, rc.condicao_investigacao,
+              rc.observacao_educacao_especial, rc.frequenta_aee,
+              rc.possui_profissional_apoio, rc.pcd_adicionado_por_usuario,
               rc.qtd_faltas_periodo, rc.faltas_consecutivas,
               rc.observacoes, rc.registrado_em, rc.atualizado_em
          FROM sipre_estudantes_base eb
@@ -182,6 +234,7 @@ router.get('/:id', async (req, res, next) => {
 
     // recursos vinculados (se houver registro)
     let recursos = [];
+    let tipos_deficiencia = [];
     if (rows[0].id_registro) {
       const [rrows] = await pool.query(
         `SELECT r.id_recurso, r.nome_recurso
@@ -191,9 +244,14 @@ router.get('/:id', async (req, res, next) => {
         [rows[0].id_registro]
       );
       recursos = rrows;
+      const [drows] = await pool.query(
+        `SELECT id_tipo FROM sipre_registro_deficiencia WHERE id_registro = ? ORDER BY id_tipo`,
+        [rows[0].id_registro]
+      );
+      tipos_deficiencia = drows.map((item) => item.id_tipo);
     }
 
-    res.json({ ...rows[0], recursos });
+    res.json({ ...rows[0], recursos, tipos_deficiencia });
   } catch (err) {
     next(err);
   }

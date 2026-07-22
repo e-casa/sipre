@@ -3,18 +3,20 @@ import { z } from 'zod';
 import pool from '../db.js';
 import { autenticar } from '../middleware/auth.js';
 import { logAuditoria } from '../services/audit.js';
+import { buscarDuplicidades } from '../services/duplicidades.js';
 
 const router = Router();
 router.use(autenticar);
 
 const SITUACOES = [
-  'presente', 'ausente', 'falta_muito', 'nunca_frequentou',
+  'presente', 'ausente', 'baixa_frequencia', 'faltas_consecutivas',
+  'falta_muito', 'nunca_frequentou', 'atendimento_domiciliar',
   'desistente', 'abandono',
-  'remanejado_turma', 'transferido_escola',
+  'remanejado_turma', 'transferido_escola', 'transferido_rede', 'transferencia_pendente',
 ];
 const SITUACOES_CONFERENCIA = [
-  'ausente', 'falta_muito', 'nunca_frequentou',
-  'desistente', 'abandono', 'transferido_escola',
+  'baixa_frequencia', 'faltas_consecutivas', 'falta_muito', 'nunca_frequentou',
+  'desistente', 'abandono', 'transferido_escola', 'transferido_rede', 'transferencia_pendente',
 ];
 const PCD_VALS = ['sim', 'nao', 'nao_informado'];
 
@@ -43,17 +45,32 @@ const baseSchema = z.object({
   qtd_faltas_periodo: z.number().int().nonnegative().optional().nullable(),
   faltas_consecutivas: z.boolean().optional().nullable(),
   motivo_falta: z.string().optional().nullable(),
-  pcd_censo: z.enum(PCD_VALS).optional().default('nao_informado'),
-  possui_laudo: z.enum(PCD_VALS).optional().default('nao_informado'),
+  periodo_ausencia: z.string().optional().nullable(),
+  documento_comprobatorio: z.enum(PCD_VALS).optional().default('nao_informado'),
+  necessita_conferencia_escola: z.boolean().optional().default(false),
+  validado_direcao: z.boolean().optional().default(false),
+  atendimento_domiciliar_inicio: z.string().optional().nullable(),
+  atendimento_domiciliar_motivo: z.string().optional().nullable(),
+  atendimento_domiciliar_responsavel: z.string().optional().nullable(),
+  pcd_censo: z.enum(PCD_VALS).optional(),
+  possui_laudo: z.enum(PCD_VALS).optional(),
   tipo_deficiencia: z.number().int().min(0).max(11).optional().nullable(),
-  possui_pei: z.enum(PCD_VALS).optional().default('nao_informado'),
+  possui_pei: z.enum(PCD_VALS).optional(),
   professor_apoio: z.string().optional().nullable(),
-  sala_recursos: z.enum(['sim','nao','nao_informado']).optional().default('nao_informado'),
+  sala_recursos: z.enum(['sim','nao','nao_informado']).optional(),
   observacoes: z.string().optional().nullable(),
-  recursos: z.array(z.number().int().positive()).optional().default([]),
+  recursos: z.array(z.number().int().positive()).optional(),
+  tipos_deficiencia: z.array(z.number().int().min(1).max(10)).optional(),
+  condicao_investigacao: z.boolean().optional(),
+  observacao_educacao_especial: z.string().optional().nullable(),
+  frequenta_aee: z.enum(PCD_VALS).optional(),
+  possui_profissional_apoio: z.enum(PCD_VALS).optional(),
 }).refine(
   (d) => d.situacao_censo !== 'remanejado_turma' || (d.turma_informada_censo && d.turma_informada_censo.trim() !== ''),
   { message: 'turma_informada_censo é obrigatória para remanejamento', path: ['turma_informada_censo'] }
+).refine(
+  (d) => d.situacao_censo !== 'abandono' || d.validado_direcao === true,
+  { message: 'Abandono exige validação da direção ou do setor responsável', path: ['validado_direcao'] },
 );
 
 const registroEstudanteBaseSchema = baseSchema.and(z.object({
@@ -68,6 +85,11 @@ const registroNovoSchema = z.object({
   novo_data_nascimento: z.string().optional().nullable(),
   novo_nome_responsavel: z.string().optional().nullable(),
   novo_cpf: z.string().optional().nullable(),
+  novo_matricula: z.string().optional().nullable(),
+  cpf_tipo: z.enum(['estudante', 'responsavel', 'nao_informado']).optional().default('nao_informado'),
+  cadastro_status: z.enum(['completo', 'incompleto']).optional().default('completo'),
+  confirmar_possivel_duplicidade: z.boolean().optional().default(false),
+  chave_cliente: z.string().uuid().optional().nullable(),
   confirmado_presencialmente: z.boolean(),
   situacao_censo: z.enum(SITUACOES),
   turma_informada_censo: z.string().optional().nullable(),
@@ -78,7 +100,12 @@ const registroNovoSchema = z.object({
   professor_apoio: z.string().optional().nullable(),
   sala_recursos: z.enum(['sim','nao','nao_informado']).optional().default('nao_informado'),
   observacoes: z.string().optional().nullable(),
-  recursos: z.array(z.number().int().positive()).optional().default([]),
+  recursos: z.array(z.number().int().positive()).optional(),
+  tipos_deficiencia: z.array(z.number().int().min(1).max(10)).optional(),
+  condicao_investigacao: z.boolean().optional().default(false),
+  observacao_educacao_especial: z.string().optional().nullable(),
+  frequenta_aee: z.enum(PCD_VALS).optional().default('nao_informado'),
+  possui_profissional_apoio: z.enum(PCD_VALS).optional().default('nao_informado'),
 });
 
 // Schema só pra atualizar PcD (sem mexer em situação)
@@ -90,16 +117,36 @@ const pcdSchema = z.object({
   possui_pei: z.enum(PCD_VALS).optional().default('nao_informado'),
   professor_apoio: z.string().optional().nullable(),
   sala_recursos: z.enum(['sim','nao','nao_informado']).optional().default('nao_informado'),
-  recursos: z.array(z.number().int().positive()).optional().default([]),
+  recursos: z.array(z.number().int().positive()).optional(),
+  tipos_deficiencia: z.array(z.number().int().min(1).max(10)).optional(),
+  condicao_investigacao: z.boolean().optional().default(false),
+  observacao_educacao_especial: z.string().optional().nullable(),
+  frequenta_aee: z.enum(PCD_VALS).optional().default('nao_informado'),
+  possui_profissional_apoio: z.enum(PCD_VALS).optional().default('nao_informado'),
   pcd_adicionado_por_usuario: z.boolean().optional().default(false),
 });
 
 // ---------- Helpers ----------
 
-function calcularConferencia({ situacao_censo, estudante_novo, confirmado_presencialmente }) {
+function calcularConferencia({
+  situacao_censo, estudante_novo, confirmado_presencialmente,
+  cadastro_status, necessita_conferencia_escola,
+}) {
   if (estudante_novo && !confirmado_presencialmente) return true;
+  if (cadastro_status === 'incompleto') return true;
+  if (necessita_conferencia_escola) return true;
   if (SITUACOES_CONFERENCIA.includes(situacao_censo)) return true;
   return false;
+}
+
+async function aplicarDeficiencias(conn, idRegistro, tipos) {
+  await conn.query(`DELETE FROM sipre_registro_deficiencia WHERE id_registro = ?`, [idRegistro]);
+  if (tipos?.length) {
+    await conn.query(
+      `INSERT INTO sipre_registro_deficiencia (id_registro, id_tipo) VALUES ?`,
+      [tipos.map((idTipo) => [idRegistro, idTipo])],
+    );
+  }
 }
 
 async function aplicarRecursos(conn, idRegistro, recursos) {
@@ -109,6 +156,64 @@ async function aplicarRecursos(conn, idRegistro, recursos) {
     await conn.query(
       `INSERT INTO sipre_estudante_recurso (id_registro, id_recurso) VALUES ?`,
       [values]
+    );
+  }
+}
+
+const PENDENCIA_POR_SITUACAO = {
+  baixa_frequencia: ['baixa_frequencia', 'Baixa frequência requer acompanhamento', 'normal'],
+  faltas_consecutivas: ['faltas_consecutivas', 'Faltas consecutivas requerem acompanhamento', 'alta'],
+  falta_muito: ['baixa_frequencia', 'Frequência irregular requer acompanhamento', 'normal'],
+  nunca_frequentou: ['nunca_frequentou', 'Estudante nunca frequentou', 'alta'],
+  atendimento_domiciliar: ['atendimento_domiciliar', 'Atendimento domiciliar em acompanhamento', 'normal'],
+  desistente: ['desistencia', 'Desistência requer validação', 'alta'],
+  abandono: ['abandono', 'Abandono registrado', 'alta'],
+  transferido_escola: ['transferencia', 'Transferência requer conferência', 'normal'],
+  transferido_rede: ['transferencia', 'Transferência para outra rede requer conferência', 'normal'],
+  transferencia_pendente: ['transferencia_pendente', 'Transferência aguardando confirmação', 'alta'],
+};
+
+async function sincronizarPendenciaSituacao(conn, {
+  idEscola, idEstudante, idRegistro, situacao, usuarioId, descricao,
+}) {
+  const config = PENDENCIA_POR_SITUACAO[situacao];
+  const categorias = [...new Set(Object.values(PENDENCIA_POR_SITUACAO).map(([categoria]) => categoria))];
+
+  if (!config) {
+    await conn.query(
+      `UPDATE sipre_pendencias
+          SET status = 'resolvida', resolucao = 'Resolvida automaticamente após atualização da situação',
+              resolvido_em = NOW()
+        WHERE id_registro = ? AND categoria IN (?)
+          AND status IN ('aberta', 'em_analise', 'devolvida_escola')`,
+      [idRegistro, categorias],
+    );
+    return;
+  }
+
+  const [categoria, titulo, prioridade] = config;
+  await conn.query(
+    `UPDATE sipre_pendencias
+        SET status = 'resolvida', resolucao = 'Substituída por uma nova classificação de frequência',
+            resolvido_em = NOW()
+      WHERE id_registro = ? AND categoria IN (?) AND categoria <> ?
+        AND status IN ('aberta', 'em_analise', 'devolvida_escola')`,
+    [idRegistro, categorias, categoria],
+  );
+
+  const [existentes] = await conn.query(
+    `SELECT id_pendencia FROM sipre_pendencias
+      WHERE id_registro = ? AND categoria = ?
+        AND status IN ('aberta', 'em_analise', 'devolvida_escola')
+      LIMIT 1`,
+    [idRegistro, categoria],
+  );
+  if (!existentes.length) {
+    await conn.query(
+      `INSERT INTO sipre_pendencias
+        (id_escola, id_estudante, id_registro, categoria, titulo, descricao, prioridade, criado_por)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [idEscola, idEstudante, idRegistro, categoria, titulo, descricao || null, prioridade, usuarioId],
     );
   }
 }
@@ -138,6 +243,7 @@ router.post('/', async (req, res, next) => {
       situacao_censo: dados.situacao_censo,
       estudante_novo: false,
       confirmado_presencialmente: true,
+      necessita_conferencia_escola: dados.necessita_conferencia_escola,
     });
 
     await conn.beginTransaction();
@@ -165,14 +271,25 @@ router.post('/', async (req, res, next) => {
             qtd_faltas_periodo = ?,
             faltas_consecutivas = ?,
             motivo_falta = ?,
-            pcd_censo = ?,
-            possui_laudo = ?,
-            tipo_deficiencia = ?,
-            possui_pei = ?,
-            professor_apoio = ?,
-            sala_recursos = ?,
+            periodo_ausencia = ?,
+            documento_comprobatorio = ?,
+            necessita_conferencia_escola = ?,
+            validado_direcao = ?,
+            atendimento_domiciliar_inicio = ?,
+            atendimento_domiciliar_motivo = ?,
+            atendimento_domiciliar_responsavel = ?,
+            pcd_censo = COALESCE(?, pcd_censo),
+            possui_laudo = COALESCE(?, possui_laudo),
+            tipo_deficiencia = COALESCE(?, tipo_deficiencia),
+            possui_pei = COALESCE(?, possui_pei),
+            professor_apoio = COALESCE(?, professor_apoio),
+            sala_recursos = COALESCE(?, sala_recursos),
+            condicao_investigacao = COALESCE(?, condicao_investigacao),
+            observacao_educacao_especial = COALESCE(?, observacao_educacao_especial),
+            frequenta_aee = COALESCE(?, frequenta_aee),
+            possui_profissional_apoio = COALESCE(?, possui_profissional_apoio),
             caso_conferencia = ?,
-            observacoes = ?,
+            observacoes = COALESCE(?, observacoes),
             id_usuario_registro = ?
           WHERE id_registro = ?`,
         [
@@ -181,12 +298,23 @@ router.post('/', async (req, res, next) => {
           dados.qtd_faltas_periodo ?? null,
           dados.faltas_consecutivas ?? null,
           dados.motivo_falta || null,
-          dados.pcd_censo,
-          dados.possui_laudo,
+          dados.periodo_ausencia || null,
+          dados.documento_comprobatorio,
+          dados.necessita_conferencia_escola,
+          dados.validado_direcao,
+          dados.atendimento_domiciliar_inicio || null,
+          dados.atendimento_domiciliar_motivo || null,
+          dados.atendimento_domiciliar_responsavel || null,
+          dados.pcd_censo ?? null,
+          dados.possui_laudo ?? null,
           dados.tipo_deficiencia ?? null,
-          dados.possui_pei,
-          dados.professor_apoio || null,
-          dados.sala_recursos || 'nao_informado',
+          dados.possui_pei ?? null,
+          dados.professor_apoio ?? null,
+          dados.sala_recursos ?? null,
+          dados.condicao_investigacao ?? null,
+          dados.observacao_educacao_especial ?? null,
+          dados.frequenta_aee ?? null,
+          dados.possui_profissional_apoio ?? null,
           caso_conferencia,
           dados.observacoes || null,
           req.user.id,
@@ -198,12 +326,17 @@ router.post('/', async (req, res, next) => {
         `INSERT INTO sipre_registros_censo
           (id_estudante, id_escola, ano_escolaridade, turma_original,
            turma_informada_censo, situacao_censo,
-           qtd_faltas_periodo, faltas_consecutivas, motivo_falta,
+           qtd_faltas_periodo, faltas_consecutivas, motivo_falta, periodo_ausencia,
+           documento_comprobatorio, necessita_conferencia_escola, validado_direcao,
+           atendimento_domiciliar_inicio, atendimento_domiciliar_motivo,
+           atendimento_domiciliar_responsavel,
            estudante_novo, confirmado_presencialmente,
            pcd_censo, possui_laudo, tipo_deficiencia, possui_pei, professor_apoio,
-           sala_recursos,
+           sala_recursos, condicao_investigacao, observacao_educacao_especial,
+           frequenta_aee, possui_profissional_apoio,
            caso_conferencia, observacoes, id_usuario_registro)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, TRUE, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, TRUE,
+                 ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           dados.id_estudante,
           est.id_escola,
@@ -214,12 +347,23 @@ router.post('/', async (req, res, next) => {
           dados.qtd_faltas_periodo ?? null,
           dados.faltas_consecutivas ?? null,
           dados.motivo_falta || null,
-          dados.pcd_censo,
-          dados.possui_laudo,
+          dados.periodo_ausencia || null,
+          dados.documento_comprobatorio,
+          dados.necessita_conferencia_escola,
+          dados.validado_direcao,
+          dados.atendimento_domiciliar_inicio || null,
+          dados.atendimento_domiciliar_motivo || null,
+          dados.atendimento_domiciliar_responsavel || null,
+          dados.pcd_censo || 'nao_informado',
+          dados.possui_laudo || 'nao_informado',
           dados.tipo_deficiencia ?? null,
-          dados.possui_pei,
+          dados.possui_pei || 'nao_informado',
           dados.professor_apoio || null,
           dados.sala_recursos || 'nao_informado',
+          dados.condicao_investigacao ?? false,
+          dados.observacao_educacao_especial || null,
+          dados.frequenta_aee || 'nao_informado',
+          dados.possui_profissional_apoio || 'nao_informado',
           caso_conferencia,
           dados.observacoes || null,
           req.user.id,
@@ -228,7 +372,20 @@ router.post('/', async (req, res, next) => {
       id_registro = r.insertId;
     }
 
-    await aplicarRecursos(conn, id_registro, dados.recursos);
+    if (dados.recursos !== undefined) {
+      await aplicarRecursos(conn, id_registro, dados.recursos);
+    }
+    if (dados.tipos_deficiencia !== undefined) {
+      await aplicarDeficiencias(conn, id_registro, dados.tipos_deficiencia);
+    }
+    await sincronizarPendenciaSituacao(conn, {
+      idEscola: est.id_escola,
+      idEstudante: dados.id_estudante,
+      idRegistro: id_registro,
+      situacao: dados.situacao_censo,
+      usuarioId: req.user.id,
+      descricao: dados.motivo_falta || dados.observacoes,
+    });
     await conn.commit();
 
     await logAuditoria({
@@ -291,6 +448,8 @@ router.post('/pcd', async (req, res, next) => {
         `UPDATE sipre_registros_censo SET
             pcd_censo = ?, possui_laudo = ?, tipo_deficiencia = ?,
             possui_pei = ?, professor_apoio = ?, sala_recursos = ?,
+            condicao_investigacao = ?, observacao_educacao_especial = ?,
+            frequenta_aee = ?, possui_profissional_apoio = ?,
             pcd_adicionado_por_usuario = ?,
             id_usuario_registro = ?
           WHERE id_registro = ?`,
@@ -298,6 +457,8 @@ router.post('/pcd', async (req, res, next) => {
           d.pcd_censo, d.possui_laudo, d.tipo_deficiencia ?? null,
           d.possui_pei, d.professor_apoio || null,
           d.sala_recursos || 'nao_informado',
+          d.condicao_investigacao, d.observacao_educacao_especial || null,
+          d.frequenta_aee, d.possui_profissional_apoio,
           d.pcd_adicionado_por_usuario, req.user.id,
           id_registro,
         ]
@@ -311,7 +472,12 @@ router.post('/pcd', async (req, res, next) => {
       });
     }
 
-    await aplicarRecursos(conn, id_registro, d.recursos);
+    if (d.recursos !== undefined) {
+      await aplicarRecursos(conn, id_registro, d.recursos);
+    }
+    if (d.tipos_deficiencia !== undefined) {
+      await aplicarDeficiencias(conn, id_registro, d.tipos_deficiencia);
+    }
     await conn.commit();
 
     await logAuditoria({
@@ -346,10 +512,33 @@ router.post('/novo', async (req, res, next) => {
       return res.status(409).json({ error: 'Escola finalizada' });
     }
 
+    if (d.chave_cliente) {
+      const [idempotente] = await conn.query(
+        `SELECT id_registro, caso_conferencia FROM sipre_registros_censo WHERE chave_cliente = ?`,
+        [d.chave_cliente],
+      );
+      if (idempotente.length) return res.json(idempotente[0]);
+    }
+
+    const duplicidades = await buscarDuplicidades(conn, {
+      cpf: d.novo_cpf,
+      nome: d.novo_nome_completo,
+      data_nascimento: d.novo_data_nascimento,
+      matricula: d.novo_matricula,
+    });
+    if (duplicidades.length && !d.confirmar_possivel_duplicidade) {
+      return res.status(409).json({
+        code: 'POSSIVEL_DUPLICIDADE',
+        error: 'Foi encontrado um estudante com dados semelhantes. Verifique antes de criar um novo cadastro.',
+        duplicidades,
+      });
+    }
+
     const caso_conferencia = calcularConferencia({
       situacao_censo: d.situacao_censo,
       estudante_novo: true,
       confirmado_presencialmente: d.confirmado_presencialmente,
+      cadastro_status: d.cadastro_status,
     });
 
     await conn.beginTransaction();
@@ -360,10 +549,11 @@ router.post('/novo', async (req, res, next) => {
          turma_informada_censo, situacao_censo,
          estudante_novo, confirmado_presencialmente,
          novo_nome_completo, novo_data_nascimento, novo_nome_responsavel, novo_cpf,
+         novo_matricula, cpf_tipo, cadastro_status, chave_cliente,
          pcd_censo, possui_laudo, tipo_deficiencia, possui_pei, professor_apoio,
          sala_recursos,
          caso_conferencia, observacoes, id_usuario_registro)
-       VALUES (NULL, ?, ?, ?, ?, ?, TRUE, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (NULL, ?, ?, ?, ?, ?, TRUE, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         d.id_escola,
         d.ano_escolaridade || null,
@@ -375,6 +565,10 @@ router.post('/novo', async (req, res, next) => {
         d.novo_data_nascimento || null,
         d.novo_nome_responsavel || null,
         d.novo_cpf || null,
+        d.novo_matricula || null,
+        d.cpf_tipo,
+        d.cadastro_status,
+        d.chave_cliente || null,
         d.pcd_censo,
         d.possui_laudo,
         d.tipo_deficiencia ?? null,
@@ -389,6 +583,24 @@ router.post('/novo', async (req, res, next) => {
     const id_registro = r.insertId;
 
     await aplicarRecursos(conn, id_registro, d.recursos);
+    await aplicarDeficiencias(conn, id_registro, d.tipos_deficiencia);
+
+    if (d.cadastro_status === 'incompleto' || duplicidades.length) {
+      const categoria = duplicidades.length ? 'possivel_duplicidade' : 'cadastro_incompleto';
+      const titulo = duplicidades.length
+        ? `Possível duplicidade — ${d.novo_nome_completo}`
+        : `Cadastro incompleto — ${d.novo_nome_completo}`;
+      await conn.query(
+        `INSERT INTO sipre_pendencias
+          (id_escola, id_registro, categoria, titulo, descricao, prioridade, criado_por)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          d.id_escola, id_registro, categoria, titulo,
+          duplicidades.length ? JSON.stringify(duplicidades) : 'Completar os dados do estudante.',
+          duplicidades.length ? 'alta' : 'normal', req.user.id,
+        ],
+      );
+    }
     await conn.commit();
 
     await logAuditoria({
@@ -476,9 +688,10 @@ router.get('/tipos-deficiencia', async (req, res) => {
 // ---------- POST /api/censo/:id_registro/aceitar-conferencia ----------
 // Marca o caso como conferido (tira a flag caso_conferencia)
 router.post('/:id_registro/aceitar-conferencia', async (req, res, next) => {
+  const conn = await pool.getConnection();
   try {
     const id = Number(req.params.id_registro);
-    const [rows] = await pool.query(
+    const [rows] = await conn.query(
       `SELECT * FROM sipre_registros_censo WHERE id_registro = ?`, [id]
     );
     if (!rows.length) return res.status(404).json({ error: 'Registro não encontrado' });
@@ -491,10 +704,22 @@ router.post('/:id_registro/aceitar-conferencia', async (req, res, next) => {
       return res.status(409).json({ error: 'Escola finalizada' });
     }
 
-    await pool.query(
+    await conn.beginTransaction();
+    await conn.query(
       `UPDATE sipre_registros_censo SET caso_conferencia = 0 WHERE id_registro = ?`,
       [id]
     );
+    const categoria = PENDENCIA_POR_SITUACAO[reg.situacao_censo]?.[0];
+    if (categoria) {
+      await conn.query(
+        `UPDATE sipre_pendencias
+            SET status = 'resolvida', resolucao = 'Caso conferido pela equipe', resolvido_em = NOW()
+          WHERE id_registro = ? AND categoria = ?
+            AND status IN ('aberta', 'em_analise', 'devolvida_escola')`,
+        [id, categoria],
+      );
+    }
+    await conn.commit();
 
     await logAuditoria({
       id_usuario: req.user.id,
@@ -507,7 +732,10 @@ router.post('/:id_registro/aceitar-conferencia', async (req, res, next) => {
 
     res.json({ ok: true });
   } catch (err) {
+    await conn.rollback();
     next(err);
+  } finally {
+    conn.release();
   }
 });
 

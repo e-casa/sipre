@@ -45,6 +45,21 @@ router.get('/:id_escola', async (req, res, next) => {
       [idEscola]
     );
 
+    const [[{ pendencias_ativas, pendencias_criticas }]] = await pool.query(
+      `SELECT COUNT(*) AS pendencias_ativas,
+              SUM(CASE WHEN prioridade IN ('alta', 'critica') THEN 1 ELSE 0 END) AS pendencias_criticas
+         FROM sipre_pendencias
+        WHERE id_escola = ? AND status IN ('aberta', 'em_analise', 'devolvida_escola')`,
+      [idEscola],
+    );
+
+    const [[{ cadastros_incompletos }]] = await pool.query(
+      `SELECT COUNT(*) AS cadastros_incompletos
+         FROM sipre_registros_censo
+        WHERE id_escola = ? AND estudante_novo = 1 AND cadastro_status = 'incompleto'`,
+      [idEscola],
+    );
+
     const [[turmaStats]] = await pool.query(
       `SELECT COUNT(DISTINCT eb.turma_original) AS total_turmas,
               COUNT(DISTINCT CASE WHEN ft.status = 'finalizado' THEN eb.turma_original END) AS turmas_finalizadas
@@ -64,10 +79,14 @@ router.get('/:id_escola', async (req, res, next) => {
       pendentes,
       total_base,
       casos_conferencia: confs,
+      pendencias_ativas,
+      pendencias_criticas: Number(pendencias_criticas || 0),
+      cadastros_incompletos,
       total_turmas: turmaStats.total_turmas,
       turmas_finalizadas: turmaStats.turmas_finalizadas,
       todas_turmas_prontas: todasTurmasProntas,
-      pode_finalizar: pendentes === 0 && todasTurmasProntas,
+      pode_finalizar: pendentes === 0 && todasTurmasProntas &&
+        Number(pendencias_criticas || 0) === 0 && cadastros_incompletos === 0,
     });
   } catch (err) {
     next(err);
@@ -114,8 +133,21 @@ router.post('/:id_escola/finalizar', async (req, res, next) => {
       });
     }
 
-    // Conferência NÃO bloqueia o fechamento — é só uma camada de revisão
-    // paralela. Admin pode verificar depois.
+    const [[{ bloqueios }]] = await conn.query(
+      `SELECT
+         (SELECT COUNT(*) FROM sipre_pendencias
+           WHERE id_escola = ? AND status IN ('aberta', 'em_analise', 'devolvida_escola')
+             AND prioridade IN ('alta', 'critica')) +
+         (SELECT COUNT(*) FROM sipre_registros_censo
+           WHERE id_escola = ? AND estudante_novo = 1 AND cadastro_status = 'incompleto') AS bloqueios`,
+      [idEscola, idEscola],
+    );
+    if (bloqueios > 0) {
+      return res.status(409).json({
+        error: `Resolva ${bloqueios} pendência(s) crítica(s) ou cadastro(s) incompleto(s) antes de finalizar`,
+        bloqueios,
+      });
+    }
 
     // Verifica se todas as turmas estão finalizadas
     const [[turmaStats]] = await conn.query(

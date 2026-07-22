@@ -20,10 +20,19 @@ async function run() {
   try {
     const schemaPath = path.join(__dirname, '..', 'src', 'sql', 'schema.sql');
     const seedPath = path.join(__dirname, '..', 'src', 'sql', 'seed_recursos.sql');
+    const sqlDir = path.join(__dirname, '..', 'src', 'sql');
 
     console.log('[db:init] criando tabelas...');
     const schema = fs.readFileSync(schemaPath, 'utf8');
     await conn.query(schema);
+
+    const migrations = fs.readdirSync(sqlDir)
+      .filter((name) => /^migration_\d+.*\.sql$/.test(name))
+      .sort();
+    for (const migration of migrations) {
+      console.log(`[db:init] aplicando ${migration}...`);
+      await conn.query(fs.readFileSync(path.join(sqlDir, migration), 'utf8'));
+    }
 
     console.log('[db:init] semeando recursos...');
     const seed = fs.readFileSync(seedPath, 'utf8');

@@ -23,6 +23,20 @@ type Opts = {
   raw?: boolean;
 };
 
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+  details?: unknown;
+
+  constructor(message: string, status: number, code?: string, details?: unknown) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
 function buildUrl(path: string, query?: Opts['query']): string {
   const fullPath = API_BASE + path;
   let url: string;
@@ -62,14 +76,21 @@ export async function api<T = unknown>(path: string, opts: Opts = {}): Promise<T
 
   if (r.status === 401) {
     setToken(null);
-    if (typeof window !== 'undefined') window.location.assign('/login');
+    if (typeof window !== 'undefined') window.location.assign(`${import.meta.env.BASE_URL}login`);
     throw new Error('Sessão expirada');
   }
   if (opts.raw) return r as unknown as T;
   if (!r.ok) {
     let msg = 'Erro de servidor';
-    try { const j = await r.json(); msg = j.error || msg; } catch {}
-    throw new Error(msg);
+    let code: string | undefined;
+    let details: unknown;
+    try {
+      const j = await r.json();
+      msg = j.error || msg;
+      code = j.code;
+      details = j.duplicidades || j.details;
+    } catch {}
+    throw new ApiError(msg, r.status, code, details);
   }
   return r.json() as Promise<T>;
 }
