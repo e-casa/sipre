@@ -15,6 +15,7 @@ import logsRoutes from './routes/logs.js';
 import importarRoutes from './routes/importar.js';
 import pendenciasRoutes from './routes/pendencias.js';
 import movimentacoesRoutes from './routes/movimentacoes.js';
+import rodadasRoutes from './routes/rodadas.js';
 import { errorHandler } from './middleware/error.js';
 
 const app = express();
@@ -40,6 +41,7 @@ app.use('/api/logs', logsRoutes);
 app.use('/api/importar', importarRoutes);
 app.use('/api/pendencias', pendenciasRoutes);
 app.use('/api/movimentacoes', movimentacoesRoutes);
+app.use('/api/rodadas', rodadasRoutes);
 
 app.use(errorHandler);
 
