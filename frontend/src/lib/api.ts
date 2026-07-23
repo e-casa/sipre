@@ -4,7 +4,7 @@
 // PRODUÇÃO:     .env.production   VITE_API_URL=/sipre
 // (em produção o nginx faz proxy de /sipre/api/* para o backend)
 
-const API_BASE = import.meta.env.VITE_API_URL || '';
+const API_BASE = import.meta.env.VITE_API_URL || (import.meta.env.PROD ? '/sipre' : 'http://localhost:3001');
 const TOKEN_KEY = 'sipre_token';
 
 export function getToken(): string | null {
