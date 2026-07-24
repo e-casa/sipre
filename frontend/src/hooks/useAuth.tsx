@@ -24,14 +24,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [carregando, setCarregando] = useState(true);
 
   useEffect(() => {
-    if (!getToken()) {
-      setCarregando(false);
-      return;
+    async function restaurarSessao() {
+      try {
+        if (!getToken()) {
+          const sso = await api<{ token: string; usuario: Usuario }>('/api/auth/sso/dde', {
+            method: 'POST',
+          });
+          setToken(sso.token);
+        }
+        const me = await api<Usuario>('/api/auth/me');
+        setUsuario(me);
+      } catch {
+        setToken(null);
+      } finally {
+        setCarregando(false);
+      }
     }
-    api<Usuario>('/api/auth/me')
-      .then(setUsuario)
-      .catch(() => setToken(null))
-      .finally(() => setCarregando(false));
+    void restaurarSessao();
   }, []);
 
   async function login(email: string, senha: string) {

@@ -14,6 +14,68 @@ const loginSchema = z.object({
   senha: z.string().min(1),
 });
 
+function cookieValue(req, name) {
+  const cookies = String(req.headers.cookie || '').split(';');
+  for (const cookie of cookies) {
+    const [key, ...value] = cookie.trim().split('=');
+    if (key === name) return decodeURIComponent(value.join('='));
+  }
+  return null;
+}
+
+router.post('/sso/dde', async (req, res, next) => {
+  try {
+    const ddeToken = cookieValue(req, 'dde_identity_token');
+    if (!ddeToken || !process.env.DDE_JWT_SECRET) {
+      return res.status(401).json({ error: 'Sessão do DDE ausente' });
+    }
+
+    const identity = jwt.verify(ddeToken, process.env.DDE_JWT_SECRET);
+    const roles = Array.isArray(identity.roles) ? identity.roles : [];
+    if (!roles.some((item) => item.role === 'ADMIN')) {
+      return res.status(403).json({ error: 'Perfil do DDE sem acesso ao SIPRE' });
+    }
+
+    const [rows] = await pool.query(
+      `SELECT id_usuario, nome, email, perfil, ativo
+         FROM sipre_usuarios
+        WHERE perfil='admin' AND ativo=1
+        ORDER BY id_usuario
+        LIMIT 1`
+    );
+    if (!rows.length) {
+      return res.status(403).json({ error: 'Administrador SIPRE não configurado' });
+    }
+
+    const u = rows[0];
+    const token = jwt.sign(
+      { id: u.id_usuario, email: u.email, perfil: u.perfil, nome: identity.name || u.nome },
+      process.env.JWT_SECRET,
+      { expiresIn: process.env.JWT_EXPIRES_IN || '12h' }
+    );
+    await logAuditoria({
+      id_usuario: u.id_usuario,
+      tabela_afetada: 'sipre_usuarios',
+      id_registro_afetado: u.id_usuario,
+      acao: 'login',
+    });
+    res.json({
+      token,
+      usuario: {
+        id: u.id_usuario,
+        nome: identity.name || u.nome,
+        email: identity.email || u.email,
+        perfil: u.perfil,
+      },
+    });
+  } catch (err) {
+    if (err?.name === 'JsonWebTokenError' || err?.name === 'TokenExpiredError') {
+      return res.status(401).json({ error: 'Sessão do DDE inválida ou expirada' });
+    }
+    next(err);
+  }
+});
+
 router.post('/login', async (req, res, next) => {
   try {
     const { email, senha } = loginSchema.parse(req.body);
