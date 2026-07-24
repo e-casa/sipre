@@ -4,7 +4,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import {
   LayoutDashboard, School, AlertTriangle, Users, ScrollText,
-  LogOut, FileSpreadsheet, ClipboardList, CalendarDays,
+  ArrowLeft, LogOut, FileSpreadsheet, ClipboardList, CalendarDays,
 } from 'lucide-react';
 import ConnectionBanner from '@/components/ConnectionBanner';
 
@@ -62,9 +62,17 @@ export default function Layout() {
             variant="ghost"
             size="sm"
             className="w-full justify-start text-slate-300 hover:text-white hover:bg-slate-800"
+            onClick={() => window.location.assign('/')}
+          >
+            <ArrowLeft className="w-4 h-4 mr-2" /> Voltar ao DDE
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="w-full justify-start text-slate-300 hover:text-white hover:bg-slate-800"
             onClick={logout}
           >
-            <LogOut className="w-4 h-4 mr-2" /> Sair
+            <LogOut className="w-4 h-4 mr-2" /> Sair de tudo
           </Button>
         </div>
       </aside>

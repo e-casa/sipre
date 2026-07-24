@@ -26,16 +26,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     async function restaurarSessao() {
       try {
-        if (!getToken()) {
-          const sso = await api<{ token: string; usuario: Usuario }>('/api/auth/sso/dde', {
-            method: 'POST',
-          });
-          setToken(sso.token);
-        }
+        setToken(null);
+        const sso = await api<{ token: string; usuario: Usuario }>('/api/auth/sso/dde', {
+          method: 'POST',
+        });
+        setToken(sso.token);
         const me = await api<Usuario>('/api/auth/me');
         setUsuario(me);
       } catch {
         setToken(null);
+        window.location.replace('/');
       } finally {
         setCarregando(false);
       }
@@ -54,9 +54,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   function logout() {
-    setToken(null);
-    setUsuario(null);
-    window.location.assign(`${import.meta.env.BASE_URL}login`);
+    void fetch('/api/auth/logout', {
+      method: 'POST',
+      credentials: 'include',
+    }).finally(() => {
+      setToken(null);
+      setUsuario(null);
+      window.location.assign('/');
+    });
   }
 
   return <Ctx.Provider value={{ usuario, carregando, login, logout }}>{children}</Ctx.Provider>;

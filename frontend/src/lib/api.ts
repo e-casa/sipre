@@ -76,7 +76,7 @@ export async function api<T = unknown>(path: string, opts: Opts = {}): Promise<T
 
   if (r.status === 401) {
     setToken(null);
-    if (typeof window !== 'undefined') window.location.assign(`${import.meta.env.BASE_URL}login`);
+    if (typeof window !== 'undefined') window.location.assign('/');
     throw new Error('Sessão expirada');
   }
   if (opts.raw) return r as unknown as T;

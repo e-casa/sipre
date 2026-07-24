@@ -11,7 +11,6 @@ import { AuthProvider } from '@/hooks/useAuth';
 import ProtegidoRoute from '@/components/ProtegidoRoute';
 import Layout from '@/components/Layout';
 
-import Login from '@/pages/Login';
 import PainelAdmin from '@/pages/PainelAdmin';
 import Escolas from '@/pages/Escolas';
 import RegistroCenso from '@/pages/RegistroCenso';
@@ -32,8 +31,6 @@ export default function App() {
       <AuthProvider>
         <Toaster position="top-right" richColors />
         <Routes>
-          <Route path="/login" element={<Login />} />
-
           <Route element={<ProtegidoRoute><Layout /></ProtegidoRoute>}>
             <Route index element={
               <ProtegidoRoute adminOnly>

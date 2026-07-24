@@ -85,6 +85,9 @@ router.post('/sso/dde', async (req, res, next) => {
 
 router.post('/login', async (req, res, next) => {
   try {
+    if (process.env.DDE_SSO_ONLY !== 'false') {
+      return res.status(410).json({ error: 'Acesse o SIPRE pelo DDE' });
+    }
     const { email, senha } = loginSchema.parse(req.body);
 
     const [rows] = await pool.query(
