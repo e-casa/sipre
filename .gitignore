@@ -8,6 +8,7 @@ build/
 .env
 .env.*
 !.env.example
+!frontend/.env.production
 *.pem
 *.key
 *.p12

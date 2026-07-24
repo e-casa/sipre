@@ -1,6 +1,6 @@
 // src/hooks/useAuth.tsx
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
-import { api, setToken, getToken } from '@/lib/api';
+import { api, setToken } from '@/lib/api';
 
 export type Usuario = {
   id: number;
