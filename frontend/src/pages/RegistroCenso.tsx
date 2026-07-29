@@ -33,6 +33,9 @@ type Estudante = {
   caso_conferencia: number | null;
   estudante_novo?: number | boolean;
   cadastro_status?: 'completo' | 'incompleto';
+  situacao_anterior?: string | null;
+  turma_anterior?: string | null;
+  turma_informada_anterior?: string | null;
 };
 
 type SituacaoFrequencia = 'baixa_frequencia' | 'faltas_consecutivas' | 'nunca_frequentou' |
@@ -64,6 +67,22 @@ const SITUACOES_COM_DETALHES = new Set<SituacaoFrequencia>([
   'baixa_frequencia', 'faltas_consecutivas', 'nunca_frequentou',
   'atendimento_domiciliar', 'desistente', 'abandono',
 ]);
+
+const SITUACAO_LABEL: Record<string, string> = {
+  presente: 'Presente',
+  ausente: 'Ausente',
+  baixa_frequencia: 'Baixa frequência',
+  faltas_consecutivas: 'Faltas consecutivas',
+  falta_muito: 'Frequência irregular',
+  nunca_frequentou: 'Nunca frequentou',
+  atendimento_domiciliar: 'Atendimento domiciliar',
+  desistente: 'Desistência',
+  abandono: 'Abandono',
+  remanejado_turma: 'Remanejado',
+  transferido_escola: 'Transferido',
+  transferido_rede: 'Transferido para outra rede',
+  transferencia_pendente: 'Transferência pendente',
+};
 
 export default function RegistroCenso() {
   const { usuario } = useAuth();
@@ -238,6 +257,12 @@ export default function RegistroCenso() {
                     {e.pcd_base === 'sim' && ' · PcD'}
                     {!!e.estudante_novo && ' · aluno incluído durante a coleta'}
                   </div>
+                  {e.situacao_anterior && (
+                    <div className="mt-1 text-xs text-blue-800 bg-blue-50 border border-blue-100 rounded px-2 py-1 inline-flex">
+                      Rodada anterior: {SITUACAO_LABEL[e.situacao_anterior] || e.situacao_anterior}
+                      {' · '}turma {e.turma_informada_anterior || e.turma_anterior || e.turma_original}
+                    </div>
+                  )}
                   {!!e.estudante_novo && <Badge variant="secondary" className="mt-1">Cadastro {e.cadastro_status || 'novo'}</Badge>}
                 </div>
 

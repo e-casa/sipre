@@ -75,7 +75,7 @@ export default function Rodadas() {
   const [rodadas, setRodadas] = useState<Rodada[]>([]);
   const [anterior, setAnterior] = useState('');
   const [atual, setAtual] = useState('');
-  const [tipo, setTipo] = useState<'todos' | 'alterados' | 'novos' | 'nao_localizados' | 'sem_alteracao'>('alterados');
+  const [tipo, setTipo] = useState<'todos' | 'alterados' | 'novos' | 'nao_localizados' | 'sem_alteracao'>('todos');
   const [busca, setBusca] = useState('');
   const [comparacao, setComparacao] = useState<Comparacao | null>(null);
   const [modal, setModal] = useState(false);
@@ -203,11 +203,11 @@ export default function Rodadas() {
                     <Select value={tipo} onValueChange={(v: typeof tipo) => setTipo(v)}>
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
+                        <SelectItem value="todos">Todos os registros</SelectItem>
                         <SelectItem value="alterados">Somente quem mudou</SelectItem>
                         <SelectItem value="novos">Novos na rodada atual</SelectItem>
                         <SelectItem value="nao_localizados">Não localizados na atual</SelectItem>
                         <SelectItem value="sem_alteracao">Sem alteração</SelectItem>
-                        <SelectItem value="todos">Todos</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -229,6 +229,20 @@ export default function Rodadas() {
                               <div className="rounded bg-slate-50 p-3"><div className="text-xs text-slate-500">Antes</div><div>{SITUACAO[item.anterior.situacao_censo] || item.anterior.situacao_censo}</div><div>Turma {turma(item.anterior)}</div></div>
                               <ArrowRight className="h-4 w-4 self-center text-slate-400 hidden md:block" />
                               <div className="rounded bg-blue-50 p-3"><div className="text-xs text-blue-700">Agora</div><div>{SITUACAO[item.atual.situacao_censo] || item.atual.situacao_censo}</div><div>Turma {turma(item.atual)}</div></div>
+                            </div>
+                          )}
+                          {item.anterior && !item.atual && (
+                            <div className="mt-3 rounded bg-slate-50 p-3 text-sm">
+                              <div className="text-xs font-medium text-slate-500">Dados da rodada anterior</div>
+                              <div>{SITUACAO[item.anterior.situacao_censo] || item.anterior.situacao_censo}</div>
+                              <div>Turma {turma(item.anterior)}</div>
+                            </div>
+                          )}
+                          {!item.anterior && item.atual && (
+                            <div className="mt-3 rounded bg-emerald-50 p-3 text-sm">
+                              <div className="text-xs font-medium text-emerald-700">Novo na rodada atual</div>
+                              <div>{SITUACAO[item.atual.situacao_censo] || item.atual.situacao_censo}</div>
+                              <div>Turma {turma(item.atual)}</div>
                             </div>
                           )}
                         </div>

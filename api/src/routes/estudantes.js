@@ -124,6 +124,11 @@ router.get('/', async (req, res, next) => {
     const sqlBase = `
       FROM sipre_estudantes_base eb
       LEFT JOIN sipre_registros_censo rc ON rc.id_estudante = eb.id_estudante
+      LEFT JOIN sipre_rodada_registros ant
+             ON ant.id_rodada = (
+                  SELECT MAX(r.id_rodada) FROM sipre_rodadas r WHERE r.status = 'encerrada'
+                )
+            AND ant.id_estudante = eb.id_estudante
       WHERE ${where.join(' AND ')}
     `;
 
@@ -139,7 +144,11 @@ router.get('/', async (req, res, next) => {
               rc.pcd_adicionado_por_usuario,
               rc.qtd_faltas_periodo, rc.faltas_consecutivas, rc.motivo_falta,
               rc.baixa_frequencia_justificativa, rc.baixa_frequencia_verificada,
-              rc.observacoes, rc.registrado_em
+              rc.observacoes, rc.registrado_em,
+              ant.situacao_censo AS situacao_anterior,
+              ant.turma_original AS turma_anterior,
+              ant.turma_informada_censo AS turma_informada_anterior,
+              ant.pcd_censo AS pcd_anterior
          ${sqlBase}
          ORDER BY eb.nome_completo
          LIMIT ? OFFSET ?`,
@@ -216,9 +225,18 @@ router.get('/:id', async (req, res, next) => {
               rc.observacao_educacao_especial, rc.frequenta_aee,
               rc.possui_profissional_apoio, rc.pcd_adicionado_por_usuario,
               rc.qtd_faltas_periodo, rc.faltas_consecutivas,
-              rc.observacoes, rc.registrado_em, rc.atualizado_em
+              rc.observacoes, rc.registrado_em, rc.atualizado_em,
+              ant.situacao_censo AS situacao_anterior,
+              ant.turma_original AS turma_anterior,
+              ant.turma_informada_censo AS turma_informada_anterior,
+              ant.pcd_censo AS pcd_anterior
          FROM sipre_estudantes_base eb
          LEFT JOIN sipre_registros_censo rc ON rc.id_estudante = eb.id_estudante
+         LEFT JOIN sipre_rodada_registros ant
+                ON ant.id_rodada = (
+                     SELECT MAX(r.id_rodada) FROM sipre_rodadas r WHERE r.status = 'encerrada'
+                   )
+               AND ant.id_estudante = eb.id_estudante
         WHERE eb.id_estudante = ?`,
       [req.params.id]
     );
