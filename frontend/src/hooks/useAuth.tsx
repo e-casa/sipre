@@ -1,6 +1,6 @@
 // src/hooks/useAuth.tsx
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
-import { api, setToken } from '@/lib/api';
+import { api, ApiError, setToken } from '@/lib/api';
 
 export type Usuario = {
   id: number;
@@ -13,6 +13,7 @@ export type Usuario = {
 type AuthCtx = {
   usuario: Usuario | null;
   carregando: boolean;
+  erroAcesso: string | null;
   login: (email: string, senha: string) => Promise<void>;
   logout: () => void;
 };
@@ -22,6 +23,7 @@ const Ctx = createContext<AuthCtx | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [usuario, setUsuario] = useState<Usuario | null>(null);
   const [carregando, setCarregando] = useState(true);
+  const [erroAcesso, setErroAcesso] = useState<string | null>(null);
 
   useEffect(() => {
     async function restaurarSessao() {
@@ -29,13 +31,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setToken(null);
         const sso = await api<{ token: string; usuario: Usuario }>('/api/auth/sso/dde', {
           method: 'POST',
+          redirectOnUnauthorized: false,
         });
         setToken(sso.token);
         const me = await api<Usuario>('/api/auth/me');
         setUsuario(me);
-      } catch {
+      } catch (erro) {
         setToken(null);
-        window.location.replace('/');
+        if (erro instanceof ApiError && erro.status === 403) {
+          setErroAcesso(erro.message);
+          return;
+        }
+        const retorno = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+        window.location.replace(`/?returnTo=${encodeURIComponent(retorno)}`);
       } finally {
         setCarregando(false);
       }
@@ -64,7 +72,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
   }
 
-  return <Ctx.Provider value={{ usuario, carregando, login, logout }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ usuario, carregando, erroAcesso, login, logout }}>{children}</Ctx.Provider>;
 }
 
 export function useAuth() {

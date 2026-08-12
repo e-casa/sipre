@@ -21,6 +21,7 @@ type Opts = {
   body?: unknown;
   query?: Record<string, string | number | boolean | undefined | null>;
   raw?: boolean;
+  redirectOnUnauthorized?: boolean;
 };
 
 export class ApiError extends Error {
@@ -74,7 +75,7 @@ export async function api<T = unknown>(path: string, opts: Opts = {}): Promise<T
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });
 
-  if (r.status === 401) {
+  if (r.status === 401 && opts.redirectOnUnauthorized !== false) {
     setToken(null);
     if (typeof window !== 'undefined') window.location.assign('/');
     throw new Error('Sessão expirada');
