@@ -9,10 +9,13 @@ router.use(autenticar);
 router.get('/geral', exigirPerfil('admin'), async (req, res, next) => {
   try {
     const [[{ total_base }]] = await pool.query(
-      `SELECT COUNT(*) AS total_base FROM sipre_estudantes_base`
+      `SELECT COUNT(*) AS total_base FROM sipre_estudantes_base WHERE ativo_base=1`
     );
     const [[{ total_registrado }]] = await pool.query(
-      `SELECT COUNT(*) AS total_registrado FROM sipre_registros_censo WHERE id_estudante IS NOT NULL`
+      `SELECT COUNT(*) AS total_registrado
+         FROM sipre_registros_censo rc
+         JOIN sipre_estudantes_base eb ON eb.id_estudante=rc.id_estudante
+        WHERE eb.ativo_base=1`
     );
 
     const [porSituacao] = await pool.query(
@@ -44,14 +47,14 @@ router.get('/geral', exigirPerfil('admin'), async (req, res, next) => {
     );
 
     const [[{ total_baixa_freq }]] = await pool.query(
-      `SELECT COUNT(*) AS total_baixa_freq FROM sipre_estudantes_base WHERE frequencia_1tri = 'BAIXA FREQUÊNCIA'`
+      `SELECT COUNT(*) AS total_baixa_freq FROM sipre_estudantes_base WHERE ativo_base=1 AND frequencia_1tri = 'BAIXA FREQUÊNCIA'`
     );
 
     const [[{ baixa_freq_pendentes }]] = await pool.query(
       `SELECT COUNT(*) AS baixa_freq_pendentes
          FROM sipre_estudantes_base eb
          LEFT JOIN sipre_registros_censo rc ON rc.id_estudante = eb.id_estudante
-        WHERE eb.frequencia_1tri = 'BAIXA FREQUÊNCIA'
+        WHERE eb.ativo_base=1 AND eb.frequencia_1tri = 'BAIXA FREQUÊNCIA'
           AND (rc.baixa_frequencia_verificada IS NULL OR rc.baixa_frequencia_verificada = 0)`
     );
 
@@ -92,7 +95,7 @@ router.get('/por-escola', exigirPerfil('admin'), async (req, res, next) => {
     const [rows] = await pool.query(
       `SELECT e.id_escola, e.nome_escola, e.codigo_escola,
               COALESCE(f.status, 'aberto') AS status_fechamento,
-              (SELECT COUNT(*) FROM sipre_estudantes_base WHERE id_escola = e.id_escola) AS total_base,
+              (SELECT COUNT(*) FROM sipre_estudantes_base WHERE id_escola = e.id_escola AND ativo_base=1) AS total_base,
               (SELECT COUNT(*) FROM sipre_registros_censo  WHERE id_escola = e.id_escola AND id_estudante IS NOT NULL) AS total_registrado,
               (SELECT COUNT(*) FROM sipre_registros_censo  WHERE id_escola = e.id_escola AND caso_conferencia = 1) AS total_conferencia,
               (SELECT COUNT(*) FROM sipre_registros_censo  WHERE id_escola = e.id_escola AND estudante_novo = 1) AS total_novos

@@ -1,104 +1,149 @@
-// src/pages/Importar.tsx
 import { useState } from 'react';
 import { uploadArquivo } from '@/lib/api';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from '@/components/ui/select';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
-import { Upload, AlertTriangle } from 'lucide-react';
+import { Upload, AlertTriangle, CheckCircle2, FileSearch } from 'lucide-react';
+
+type Preview = {
+  rodada: { id_rodada: number; nome: string; data_referencia: string };
+  total_linhas: number;
+  importados: number;
+  duplicidades: number;
+  erros: number;
+  correspondencias: { inep: number; cpf: number; nome_data: number; novo: number };
+  registros_atuais_fora_do_arquivo: number;
+  base_ja_importada: number;
+  ocorrencias: Array<{ linha: number; status: string; motivo: string }>;
+};
 
 export default function Importar() {
   const [arquivo, setArquivo] = useState<File | null>(null);
-  const [modo, setModo] = useState<'acumular' | 'substituir'>('acumular');
-  const [enviando, setEnviando] = useState(false);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [confirmado, setConfirmado] = useState(false);
+  const [analisando, setAnalisando] = useState(false);
+  const [aplicando, setAplicando] = useState(false);
   const [resultado, setResultado] = useState<any>(null);
 
-  async function enviar() {
+  async function analisar() {
     if (!arquivo) return;
-    if (modo === 'substituir' && !confirm(
-      'Atenção: o modo "substituir" apaga TODOS os estudantes da base e seus registros do censo. Tem certeza?'
-    )) return;
-
-    setEnviando(true);
+    setAnalisando(true);
+    setPreview(null);
     setResultado(null);
+    setConfirmado(false);
     try {
-      const r = await uploadArquivo<any>('/api/importar/base', arquivo, { modo });
-      setResultado(r);
-      toast.success('Importação concluída');
-    } catch (e: any) {
-      toast.error(e.message);
+      const dados = await uploadArquivo<Preview>('/api/importar/rodada/preview', arquivo);
+      setPreview(dados);
+      toast.success('Arquivo analisado sem alterar a base');
+    } catch (error: any) {
+      toast.error(error.message);
     } finally {
-      setEnviando(false);
+      setAnalisando(false);
+    }
+  }
+
+  async function aplicar() {
+    if (!arquivo || !preview || !confirmado) return;
+    setAplicando(true);
+    try {
+      const dados = await uploadArquivo<any>('/api/importar/rodada/aplicar', arquivo, {
+        confirmar: true,
+        substituir: preview.base_ja_importada > 0,
+      });
+      setResultado(dados);
+      toast.success('Base da rodada importada e preservada no histórico');
+    } catch (error: any) {
+      toast.error(error.message);
+    } finally {
+      setAplicando(false);
     }
   }
 
   return (
-    <div className="p-6 space-y-4 max-w-2xl">
-      <h1 className="text-2xl font-bold">Importar CSV</h1>
+    <div className="p-6 space-y-5 max-w-4xl mx-auto">
+      <div>
+        <h1 className="text-2xl font-bold">Importar base da rodada</h1>
+        <p className="text-sm text-slate-500 mt-1">Analise um Excel ou CSV antes de trocar a lista ativa. As rodadas anteriores não são apagadas.</p>
+      </div>
 
       <Card>
         <CardHeader>
-          <CardTitle>Base de estudantes</CardTitle>
-          <CardDescription>
-            Arquivo CSV separado por <strong>;</strong> (ponto e vírgula), codificação UTF-8.
-            Colunas esperadas: UNIDADE, TURMA, NOME COMPLETO, DATA DE NASC, COR/RAÇA,
-            SEXO, PCD?, Situação 1º TRI, %PRESENÇA_FEV, %PRESENÇA_MAR, FREQUÊNCIA 1º TRI.
-          </CardDescription>
+          <CardTitle>Arquivo do censo presencial</CardTitle>
+          <CardDescription>Formatos aceitos: XLSX e CSV. O cruzamento utiliza ID INEP, CPF e nome com data de nascimento.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="space-y-1">
-            <Label>Arquivo</Label>
-            <Input type="file" accept=".csv,text/csv"
-              onChange={(e) => setArquivo(e.target.files?.[0] || null)} />
+          <div className="space-y-1.5">
+            <Label htmlFor="arquivo-rodada">Arquivo</Label>
+            <Input id="arquivo-rodada" type="file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
+              onChange={(event) => {
+                setArquivo(event.target.files?.[0] || null);
+                setPreview(null);
+                setResultado(null);
+              }} />
           </div>
-          <div className="space-y-1">
-            <Label>Modo</Label>
-            <Select value={modo} onValueChange={(v: any) => setModo(v)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="acumular">Acumular (mantém os atuais e adiciona)</SelectItem>
-                <SelectItem value="substituir">Substituir (apaga tudo e reimporta)</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          {modo === 'substituir' && (
-            <div className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded p-3 flex gap-2">
-              <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-              <div>
-                <strong>Atenção:</strong> isto apaga toda a base de estudantes
-                e os registros do censo associados. As escolas, usuários e logs são preservados.
-              </div>
-            </div>
-          )}
-
-          <Button onClick={enviar} disabled={!arquivo || enviando}>
-            <Upload className="w-4 h-4 mr-2" />
-            {enviando ? 'Enviando…' : 'Importar'}
+          <Button onClick={analisar} disabled={!arquivo || analisando} variant="outline">
+            <FileSearch className="h-4 w-4 mr-2" /> {analisando ? 'Analisando…' : 'Analisar sem alterar'}
           </Button>
-
-          {resultado && (
-            <div className="border rounded p-3 text-sm bg-emerald-50 border-emerald-200">
-              <div><strong>{resultado.inseridos}</strong> registros inseridos</div>
-              <div><strong>{resultado.escolas_novas}</strong> escolas criadas automaticamente</div>
-              {resultado.total_erros > 0 && (
-                <div className="text-rose-700 mt-1">
-                  <strong>{resultado.total_erros}</strong> linhas com erro (mostrando até 20):
-                  <ul className="mt-1 ml-4 list-disc text-xs">
-                    {resultado.erros.map((e: any, i: number) => (
-                      <li key={i}>linha {e.linha}: {e.motivo}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
-          )}
         </CardContent>
       </Card>
+
+      {preview && (
+        <Card className={preview.erros ? 'border-rose-300' : 'border-blue-200'}>
+          <CardHeader>
+            <div className="flex justify-between gap-3 flex-wrap">
+              <div><CardTitle>{preview.rodada.nome}</CardTitle><CardDescription>Resultado da análise do arquivo</CardDescription></div>
+              <Badge variant={preview.erros ? 'destructive' : 'secondary'}>{preview.total_linhas.toLocaleString('pt-BR')} linhas</Badge>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <Metric value={preview.importados} label="válidos para importar" />
+              <Metric value={preview.correspondencias.novo} label="novos cadastros" tone="green" />
+              <Metric value={preview.duplicidades} label="duplicidades na fonte" tone="amber" />
+              <Metric value={preview.erros} label="erros bloqueantes" tone="red" />
+            </div>
+
+            <div className="rounded-lg bg-slate-50 p-4 text-sm space-y-1">
+              <div className="font-medium">Cruzamento com o cadastro mestre</div>
+              <div>ID INEP: {preview.correspondencias.inep.toLocaleString('pt-BR')} · CPF: {preview.correspondencias.cpf.toLocaleString('pt-BR')} · Nome + nascimento: {preview.correspondencias.nome_data.toLocaleString('pt-BR')}</div>
+              {preview.registros_atuais_fora_do_arquivo > 0 && <div className="text-amber-700">{preview.registros_atuais_fora_do_arquivo} registro(s) já lançado(s) serão preservados mesmo sem aparecer no arquivo.</div>}
+            </div>
+
+            {preview.ocorrencias.length > 0 && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm">
+                <div className="font-medium flex gap-2 items-center"><AlertTriangle className="h-4 w-4" /> Ocorrências encontradas</div>
+                <ul className="mt-2 space-y-1 text-xs">{preview.ocorrencias.map((item, index) => <li key={`${item.linha}-${index}`}>Linha {item.linha}: {item.motivo}</li>)}</ul>
+              </div>
+            )}
+
+            {!preview.erros && (
+              <>
+                <label className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm">
+                  <Checkbox checked={confirmado} onCheckedChange={(value) => setConfirmado(Boolean(value))} />
+                  <span>Confirmo a importação para <strong>{preview.rodada.nome}</strong>. A base ativa será atualizada e a fotografia desta rodada será preservada para comparação.{preview.base_ja_importada > 0 && ' A importação anterior desta mesma rodada será substituída.'}</span>
+                </label>
+                <Button onClick={aplicar} disabled={!confirmado || aplicando}><Upload className="h-4 w-4 mr-2" /> {aplicando ? 'Importando…' : 'Importar base da rodada'}</Button>
+              </>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {resultado && (
+        <Card className="border-emerald-300 bg-emerald-50"><CardContent className="pt-5 flex items-start gap-3">
+          <CheckCircle2 className="h-5 w-5 text-emerald-700 mt-0.5" />
+          <div><div className="font-semibold">Importação concluída</div><div className="text-sm text-emerald-900">{Number(resultado.total_base).toLocaleString('pt-BR')} estudantes na base ativa; {resultado.duplicidades} duplicidade(s) preservada(s) para conferência.</div></div>
+        </CardContent></Card>
+      )}
     </div>
   );
+}
+
+function Metric({ value, label, tone = 'slate' }: { value: number; label: string; tone?: 'slate' | 'green' | 'amber' | 'red' }) {
+  const color = { slate: 'text-slate-900', green: 'text-emerald-700', amber: 'text-amber-700', red: 'text-rose-700' }[tone];
+  return <div className="rounded-lg border bg-white p-3"><div className={`text-2xl font-bold ${color}`}>{Number(value).toLocaleString('pt-BR')}</div><div className="text-xs text-slate-500">{label}</div></div>;
 }

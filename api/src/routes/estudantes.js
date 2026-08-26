@@ -42,7 +42,7 @@ router.get('/', async (req, res, next) => {
     // Para listar alunos novos junto, fazemos UNION:
     // 1) estudantes da base (com LEFT JOIN no censo)
     // 2) registros do censo onde id_estudante IS NULL (alunos novos)
-    const where = ['1=1'];
+    const where = ['eb.ativo_base = 1'];
     const params = [];
 
     if (idEscolaNum) {
@@ -237,7 +237,7 @@ router.get('/:id', async (req, res, next) => {
                      SELECT MAX(r.id_rodada) FROM sipre_rodadas r WHERE r.status = 'encerrada'
                    )
                AND ant.id_estudante = eb.id_estudante
-        WHERE eb.id_estudante = ?`,
+        WHERE eb.id_estudante = ? AND eb.ativo_base = 1`,
       [req.params.id]
     );
     if (!rows.length) return res.status(404).json({ error: 'Estudante não encontrado' });
@@ -294,7 +294,7 @@ router.put('/:id', async (req, res, next) => {
 
     // Verifica acesso
     const [estRows] = await pool.query(
-      `SELECT id_escola FROM sipre_estudantes_base WHERE id_estudante = ?`, [id]
+      `SELECT id_escola FROM sipre_estudantes_base WHERE id_estudante = ? AND ativo_base=1`, [id]
     );
     if (!estRows.length) return res.status(404).json({ error: 'Estudante não encontrado' });
 

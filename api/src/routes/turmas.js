@@ -31,7 +31,7 @@ async function checarTodasTurmasProntas(conn, idEscola) {
        FROM sipre_estudantes_base eb
        LEFT JOIN sipre_fechamento_turma ft
               ON ft.id_escola = eb.id_escola AND ft.turma = eb.turma_original
-      WHERE eb.id_escola = ?`,
+      WHERE eb.id_escola = ? AND eb.ativo_base=1`,
     [idEscola]
   );
   return stats.total_turmas > 0 && stats.finalizadas === stats.total_turmas;
@@ -53,7 +53,7 @@ router.post('/:id_escola/:turma/finalizar', async (req, res, next) => {
     }
 
     const [[exist]] = await conn.query(
-      `SELECT COUNT(*) AS c FROM sipre_estudantes_base WHERE id_escola = ? AND turma_original = ?`,
+      `SELECT COUNT(*) AS c FROM sipre_estudantes_base WHERE id_escola = ? AND turma_original = ? AND ativo_base=1`,
       [idEscola, turma]
     );
     if (exist.c === 0) return res.status(404).json({ error: 'Turma não encontrada' });
@@ -63,7 +63,7 @@ router.post('/:id_escola/:turma/finalizar', async (req, res, next) => {
       `SELECT COUNT(*) AS pendentes
          FROM sipre_estudantes_base eb
          LEFT JOIN sipre_registros_censo rc ON rc.id_estudante = eb.id_estudante
-        WHERE eb.id_escola = ? AND eb.turma_original = ? AND rc.id_registro IS NULL`,
+        WHERE eb.id_escola = ? AND eb.turma_original = ? AND eb.ativo_base=1 AND rc.id_registro IS NULL`,
       [idEscola, turma]
     );
     if (pendentes.pendentes > 0) {

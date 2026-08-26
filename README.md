@@ -56,6 +56,7 @@ Em um banco SIPRE já existente, aplique a migração das melhorias prioritária
 cd api
 npm run db:migrate-prioridades
 npm run db:migrate-rodadas
+npm run db:migrate-bases-rodadas
 ```
 
 Essas migrações adicionam o histórico de movimentações, múltiplas condições de Educação Especial, cadastros incompletos, o módulo de pendências e as rodadas históricas do censo. Faça backup do banco antes de aplicar qualquer migração fora do ambiente local.
@@ -67,9 +68,18 @@ A tabela operacional representa sempre a rodada ativa. Ao iniciar uma nova rodad
 1. arquiva uma fotografia completa dos registros atuais;
 2. encerra pendências operacionais ainda abertas;
 3. reinicia marcações e fechamentos para a nova coleta;
-4. mantém as rodadas anteriores disponíveis para comparação.
+4. herda provisoriamente a base vigente, para que a nova rodada nunca nasça vazia;
+5. mantém as rodadas anteriores disponíveis para comparação.
 
-A comparação relaciona estudantes por identificador da base, CPF ou nome e data de nascimento, destacando mudanças de situação, turma, escola e Educação Especial.
+A base definitiva de cada rodada pode ser analisada e aplicada pela tela **Importar base** em XLSX ou CSV. O arquivo é validado antes da gravação, duplicidades ficam registradas para conferência e a fotografia anterior não é apagada. O importador administrativo também pode ser executado primeiro sem `--aplicar`:
+
+```bash
+cd api
+npm run db:importar-rodada -- /caminho/base.xlsx
+npm run db:importar-rodada -- /caminho/base.xlsx --aplicar
+```
+
+A comparação relaciona estudantes por ID INEP, identificador interno, CPF ou nome e data de nascimento, destacando entradas, saídas e mudanças reais de turma, ano, escola e Educação Especial.
 
 Use somente credenciais e dados de desenvolvimento no ambiente local. O banco de produção não deve ser conectado diretamente ao frontend ou à API em desenvolvimento.
 

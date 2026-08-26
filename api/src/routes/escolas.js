@@ -15,7 +15,7 @@ router.get('/', async (req, res, next) => {
       [rows] = await pool.query(
         `SELECT e.id_escola, e.codigo_escola, e.nome_escola, e.email_institucional, e.ativa,
                 COALESCE(f.status, 'aberto') AS status_fechamento,
-                (SELECT COUNT(*) FROM sipre_estudantes_base WHERE id_escola = e.id_escola) AS total_base,
+                (SELECT COUNT(*) FROM sipre_estudantes_base WHERE id_escola = e.id_escola AND ativo_base=1) AS total_base,
                 (SELECT COUNT(*) FROM sipre_registros_censo  WHERE id_escola = e.id_escola) AS total_censo
            FROM sipre_escolas e
            LEFT JOIN sipre_fechamento_escola f ON f.id_escola = e.id_escola
@@ -25,7 +25,7 @@ router.get('/', async (req, res, next) => {
       [rows] = await pool.query(
         `SELECT e.id_escola, e.codigo_escola, e.nome_escola, e.email_institucional, e.ativa,
                 COALESCE(f.status, 'aberto') AS status_fechamento,
-                (SELECT COUNT(*) FROM sipre_estudantes_base WHERE id_escola = e.id_escola) AS total_base,
+                (SELECT COUNT(*) FROM sipre_estudantes_base WHERE id_escola = e.id_escola AND ativo_base=1) AS total_base,
                 (SELECT COUNT(*) FROM sipre_registros_censo  WHERE id_escola = e.id_escola) AS total_censo
            FROM sipre_escolas e
            JOIN sipre_usuario_escola ue ON ue.id_escola = e.id_escola
@@ -72,7 +72,7 @@ router.get('/:id_escola/turmas', async (req, res, next) => {
          LEFT JOIN sipre_registros_censo rc ON rc.id_estudante = eb.id_estudante
          LEFT JOIN sipre_fechamento_turma ft
                 ON ft.id_escola = eb.id_escola AND ft.turma = eb.turma_original
-        WHERE eb.id_escola = ?
+        WHERE eb.id_escola = ? AND eb.ativo_base=1
         GROUP BY eb.turma_original, eb.ano_escolaridade,
                  ft.status, ft.finalizado_em, ft.nome_diretor,
                  ft.matricula_diretor, ft.nome_professor, ft.matricula_professor

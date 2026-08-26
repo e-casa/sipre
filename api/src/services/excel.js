@@ -77,7 +77,7 @@ export async function gerarExcelConsolidado({ id_escola = null } = {}) {
     LEFT JOIN sipre_registros_censo rc ON rc.id_estudante = eb.id_estudante
     LEFT JOIN sipre_usuarios u ON u.id_usuario = rc.id_usuario_registro
     LEFT JOIN sipre_fechamento_escola fe ON fe.id_escola = eb.id_escola
-    WHERE ${id_escola ? 'eb.id_escola = ?' : '1=1'}
+    WHERE eb.ativo_base=1 AND ${id_escola ? 'eb.id_escola = ?' : '1=1'}
 
     UNION ALL
 

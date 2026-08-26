@@ -27,13 +27,30 @@ function dataCurta(valor) {
 function chavesComparacao(item) {
   const chaves = [];
   if (item.id_estudante) chaves.push(`id:${item.id_estudante}`);
+  const inep = apenasDigitos(item.id_inep);
+  if (inep) chaves.push(`inep:${inep}`);
   const cpf = apenasDigitos(item.cpf);
-  if (cpf.length >= 6) chaves.push(`cpf:${cpf}`);
+  if (cpf.length === 11) chaves.push(`cpf:${cpf}`);
   const nome = normalizarTexto(item.nome_completo);
   const nascimento = dataCurta(item.data_nascimento);
   if (nome && nascimento) chaves.push(`nome-data:${nome}|${nascimento}`);
-  if (nome) chaves.push(`nome:${nome}`);
   return chaves;
+}
+
+function normalizarAno(valor) {
+  const texto = normalizarTexto(valor);
+  if (!texto || texto === '#n/a') return 'nao_informado';
+  const grei = texto.match(/^grei\s*(\d+)/);
+  if (grei) return `grei:${grei[1]}`;
+  const aceleracao = texto.match(/^(?:gra|aceleracao)\s*(\d+)/);
+  if (aceleracao) return `aceleracao:${aceleracao[1]}`;
+  const regular = texto.match(/^(?:gr\s*)?(\d+)\s*(?:°|o)?\s*(?:ano)?/);
+  if (regular) return `regular:${regular[1]}`;
+  return texto;
+}
+
+function normalizarPcd(valor) {
+  return normalizarTexto(valor) === 'sim' ? 'sim' : 'nao';
 }
 
 function projetarRegistro(row) {
@@ -53,10 +70,31 @@ function projetarRegistro(row) {
     pcd_censo: row.pcd_censo,
     possui_laudo: row.possui_laudo,
     caso_conferencia: Boolean(row.caso_conferencia),
+    id_inep: row.id_inep || null,
+    cor_raca: row.cor_raca || null,
+    sexo: row.sexo || null,
+    tipo_deficiencia: row.tipo_deficiencia || null,
+    status_importacao: row.status_importacao || null,
   };
 }
 
 async function registrosDaRodada(conn, rodada) {
+  const [baseRows] = await conn.query(
+    `SELECT re.id_item AS id_registro, re.id_estudante, re.id_escola,
+            re.nome_escola, re.id_inep, re.cpf, re.nome_completo,
+            re.data_nascimento, re.ano_escolaridade, re.turma_original,
+            NULL AS turma_informada_censo, NULL AS situacao_censo,
+            0 AS estudante_novo, re.pcd_base AS pcd_censo,
+            re.possui_laudo, 0 AS caso_conferencia, re.cor_raca, re.sexo,
+            re.tipo_deficiencia, re.status_importacao
+       FROM sipre_rodada_estudantes re
+      WHERE re.id_rodada=?
+        AND re.status_importacao IN ('historico','importado')
+      ORDER BY re.nome_completo`,
+    [rodada.id_rodada],
+  );
+  if (baseRows.length) return baseRows.map(projetarRegistro);
+
   if (rodada.status === 'ativa') {
     const [rows] = await conn.query(
       `SELECT rc.id_registro, rc.id_estudante, rc.id_escola, e.nome_escola,
@@ -89,7 +127,13 @@ router.get('/', async (_req, res, next) => {
               CASE WHEN r.status = 'ativa'
                    THEN (SELECT COUNT(*) FROM sipre_registros_censo)
                    ELSE r.total_registros
-              END AS total
+              END AS total,
+              (SELECT COUNT(*) FROM sipre_rodada_estudantes re
+                WHERE re.id_rodada=r.id_rodada
+                  AND re.status_importacao='duplicidade') AS total_duplicidades,
+              (SELECT COUNT(*) FROM sipre_rodada_estudantes re
+                WHERE re.id_rodada=r.id_rodada
+                  AND re.status_importacao='erro') AS total_erros_base
          FROM sipre_rodadas r
         ORDER BY r.data_referencia DESC, r.id_rodada DESC`,
     );
@@ -194,6 +238,45 @@ router.post('/', async (req, res, next) => {
        VALUES (?, ?, 'ativa', ?, ?)`,
       [dados.nome, dados.data_referencia, dados.observacoes || null, req.user.id],
     );
+
+    // A próxima rodada nasce com uma cópia provisória da base vigente. Assim a
+    // equipe continua enxergando os estudantes e o histórico enquanto aguarda
+    // o novo arquivo. A importação da rodada substitui esta fotografia.
+    await conn.query(
+      `INSERT INTO sipre_rodada_estudantes
+        (id_rodada, linha_origem, id_estudante, id_escola, codigo_escola,
+         nome_escola, id_inep, cpf, nome_completo, data_nascimento,
+         ano_escolaridade, turma_original, cor_raca, sexo, pcd_base,
+         tipo_deficiencia, nome_responsavel, possui_laudo,
+         status_importacao, motivo_status, dados_json)
+       SELECT ?, -eb.id_estudante, eb.id_estudante, eb.id_escola,
+              e.codigo_escola, e.nome_escola, eb.id_inep, eb.cpf,
+              eb.nome_completo, eb.data_nascimento, eb.ano_escolaridade,
+              eb.turma_original, eb.cor_raca, eb.sexo, eb.pcd_base,
+              eb.tipo_deficiencia_base, eb.nome_responsavel,
+              eb.possui_laudo_base, 'importado',
+              'Base provisória herdada da rodada anterior',
+              JSON_OBJECT('origem', 'base_provisoria')
+         FROM sipre_estudantes_base eb
+         JOIN sipre_escolas e ON e.id_escola=eb.id_escola
+        WHERE eb.ativo_base=1`,
+      [resultado.insertId],
+    );
+    const [[{ total_base }]] = await conn.query(
+      `SELECT COUNT(*) total_base FROM sipre_rodada_estudantes WHERE id_rodada=? AND status_importacao='importado'`,
+      [resultado.insertId],
+    );
+    await conn.query(
+      `UPDATE sipre_rodadas
+          SET total_base=?, arquivo_base='Base provisória herdada da rodada anterior',
+              base_importada_em=NOW()
+        WHERE id_rodada=?`,
+      [total_base, resultado.insertId],
+    );
+    await conn.query(
+      `UPDATE sipre_estudantes_base SET id_rodada_base=? WHERE ativo_base=1`,
+      [resultado.insertId],
+    );
     await conn.commit();
 
     await logAuditoria({
@@ -272,12 +355,13 @@ router.get('/comparar', async (req, res, next) => {
       usados.add(indiceEncontrado);
       const itemAtual = itensAtuais[indiceEncontrado];
       const alteracoes = [];
-      if (itemAnterior.situacao_censo !== itemAtual.situacao_censo) alteracoes.push('Situação');
+      if (itemAnterior.situacao_censo && itemAtual.situacao_censo && itemAnterior.situacao_censo !== itemAtual.situacao_censo) alteracoes.push('Situação');
       const turmaAnterior = itemAnterior.turma_informada_censo || itemAnterior.turma_original;
       const turmaAtual = itemAtual.turma_informada_censo || itemAtual.turma_original;
-      if (turmaAnterior !== turmaAtual) alteracoes.push('Turma');
+      if (normalizarTexto(turmaAnterior) !== normalizarTexto(turmaAtual)) alteracoes.push('Turma');
+      if (normalizarAno(itemAnterior.ano_escolaridade) !== normalizarAno(itemAtual.ano_escolaridade)) alteracoes.push('Ano');
       if (itemAnterior.id_escola !== itemAtual.id_escola) alteracoes.push('Escola');
-      if (itemAnterior.pcd_censo !== itemAtual.pcd_censo) alteracoes.push('Educação Especial');
+      if (normalizarPcd(itemAnterior.pcd_censo) !== normalizarPcd(itemAtual.pcd_censo)) alteracoes.push('Educação Especial');
       comparados.push({
         tipo: alteracoes.length ? 'alterados' : 'sem_alteracao',
         alteracoes,
@@ -299,7 +383,43 @@ router.get('/comparar', async (req, res, next) => {
       novos: comparados.filter((item) => item.tipo === 'novos').length,
       nao_localizados: comparados.filter((item) => item.tipo === 'nao_localizados').length,
       sem_alteracao: comparados.filter((item) => item.tipo === 'sem_alteracao').length,
+      mudaram_escola: comparados.filter((item) => item.alteracoes.includes('Escola')).length,
+      mudaram_turma: comparados.filter((item) => item.alteracoes.includes('Turma')).length,
+      mudaram_ano: comparados.filter((item) => item.alteracoes.includes('Ano')).length,
+      mudaram_pcd: comparados.filter((item) => item.alteracoes.includes('Educação Especial')).length,
     };
+
+    const [qualidadeRows] = await conn.query(
+      `SELECT id_rodada, status_importacao, COUNT(*) total
+         FROM sipre_rodada_estudantes
+        WHERE id_rodada IN (?, ?)
+        GROUP BY id_rodada, status_importacao`,
+      [anterior.id_rodada, atual.id_rodada],
+    );
+    const qualidade = Object.fromEntries([anterior, atual].map((rodada) => [
+      rodada.id_rodada,
+      Object.fromEntries(qualidadeRows
+        .filter((row) => row.id_rodada === rodada.id_rodada)
+        .map((row) => [row.status_importacao, row.total])),
+    ]));
+
+    const escolasMap = new Map();
+    const escolaEntry = (id, nome, preferirNome = false) => {
+      const key = id ? `id:${id}` : `nome:${nome || 'Sem escola'}`;
+      if (!escolasMap.has(key)) escolasMap.set(key, { id_escola: id || null, nome_escola: nome || 'Sem escola', total_anterior: 0, total_atual: 0, novos: 0, nao_localizados: 0 });
+      const escola = escolasMap.get(key);
+      if (preferirNome && nome) escola.nome_escola = nome;
+      return escola;
+    };
+    comparados.forEach((item) => {
+      if (item.anterior) escolaEntry(item.anterior.id_escola, item.anterior.nome_escola).total_anterior += 1;
+      if (item.atual) escolaEntry(item.atual.id_escola, item.atual.nome_escola, true).total_atual += 1;
+      if (item.tipo === 'novos' && item.atual) escolaEntry(item.atual.id_escola, item.atual.nome_escola, true).novos += 1;
+      if (item.tipo === 'nao_localizados' && item.anterior) escolaEntry(item.anterior.id_escola, item.anterior.nome_escola).nao_localizados += 1;
+    });
+    const por_escola = [...escolasMap.values()]
+      .map((escola) => ({ ...escola, saldo: escola.total_atual - escola.total_anterior }))
+      .sort((a, b) => a.nome_escola.localeCompare(b.nome_escola, 'pt-BR'));
 
     const termo = normalizarTexto(filtros.busca);
     const itens = comparados
@@ -310,7 +430,7 @@ router.get('/comparar', async (req, res, next) => {
       })
       .slice(0, filtros.limite);
 
-    res.json({ anterior, atual, resumo, itens });
+    res.json({ anterior, atual, resumo, qualidade, por_escola, itens, fonte: 'base_rodada' });
   } catch (error) {
     next(error);
   } finally {

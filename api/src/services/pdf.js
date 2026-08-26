@@ -57,7 +57,7 @@ export async function gerarTermoFinalEscola({ id_escola }) {
             SUM(CASE WHEN eb.frequencia_1tri = 'BAIXA FREQUÊNCIA' THEN 1 ELSE 0 END) AS baixa_freq
        FROM sipre_estudantes_base eb
        LEFT JOIN sipre_registros_censo rc ON rc.id_estudante = eb.id_estudante
-      WHERE eb.id_escola = ?`,
+      WHERE eb.id_escola = ? AND eb.ativo_base=1`,
     [id_escola]
   );
 
@@ -69,7 +69,7 @@ export async function gerarTermoFinalEscola({ id_escola }) {
             rc.observacoes
        FROM sipre_estudantes_base eb
        LEFT JOIN sipre_registros_censo rc ON rc.id_estudante = eb.id_estudante
-      WHERE eb.id_escola = ?
+      WHERE eb.id_escola = ? AND eb.ativo_base=1
         AND (
           COALESCE(rc.pcd_censo, eb.pcd_base) = 'sim'
           OR eb.frequencia_1tri = 'BAIXA FREQUÊNCIA'

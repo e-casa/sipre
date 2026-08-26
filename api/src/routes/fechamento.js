@@ -30,12 +30,12 @@ router.get('/:id_escola', async (req, res, next) => {
       `SELECT COUNT(*) AS pendentes
          FROM sipre_estudantes_base eb
          LEFT JOIN sipre_registros_censo rc ON rc.id_estudante = eb.id_estudante
-        WHERE eb.id_escola = ? AND rc.id_registro IS NULL`,
+        WHERE eb.id_escola = ? AND eb.ativo_base=1 AND rc.id_registro IS NULL`,
       [idEscola]
     );
 
     const [[{ total_base }]] = await pool.query(
-      `SELECT COUNT(*) AS total_base FROM sipre_estudantes_base WHERE id_escola = ?`,
+      `SELECT COUNT(*) AS total_base FROM sipre_estudantes_base WHERE id_escola = ? AND ativo_base=1`,
       [idEscola]
     );
 
@@ -66,7 +66,7 @@ router.get('/:id_escola', async (req, res, next) => {
          FROM sipre_estudantes_base eb
          LEFT JOIN sipre_fechamento_turma ft
                 ON ft.id_escola = eb.id_escola AND ft.turma = eb.turma_original
-        WHERE eb.id_escola = ?`,
+        WHERE eb.id_escola = ? AND eb.ativo_base=1`,
       [idEscola]
     );
 
@@ -122,7 +122,7 @@ router.post('/:id_escola/finalizar', async (req, res, next) => {
       `SELECT COUNT(*) AS pendentes
          FROM sipre_estudantes_base eb
          LEFT JOIN sipre_registros_censo rc ON rc.id_estudante = eb.id_estudante
-        WHERE eb.id_escola = ? AND rc.id_registro IS NULL`,
+        WHERE eb.id_escola = ? AND eb.ativo_base=1 AND rc.id_registro IS NULL`,
       [idEscola]
     );
 
@@ -156,7 +156,7 @@ router.post('/:id_escola/finalizar', async (req, res, next) => {
          FROM sipre_estudantes_base eb
          LEFT JOIN sipre_fechamento_turma ft
                 ON ft.id_escola = eb.id_escola AND ft.turma = eb.turma_original
-        WHERE eb.id_escola = ?`,
+        WHERE eb.id_escola = ? AND eb.ativo_base=1`,
       [idEscola]
     );
     if (turmaStats.total_turmas > 0 && turmaStats.finalizadas < turmaStats.total_turmas) {

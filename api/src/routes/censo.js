@@ -226,7 +226,7 @@ router.post('/', async (req, res, next) => {
     const dados = registroEstudanteBaseSchema.parse(req.body);
 
     const [estRows] = await conn.query(
-      `SELECT * FROM sipre_estudantes_base WHERE id_estudante = ?`,
+      `SELECT * FROM sipre_estudantes_base WHERE id_estudante = ? AND ativo_base=1`,
       [dados.id_estudante]
     );
     if (!estRows.length) return res.status(404).json({ error: 'Estudante não encontrado' });
@@ -418,7 +418,7 @@ router.post('/pcd', async (req, res, next) => {
       `SELECT eb.*, rc.id_registro, rc.situacao_censo
          FROM sipre_estudantes_base eb
          LEFT JOIN sipre_registros_censo rc ON rc.id_estudante = eb.id_estudante
-        WHERE eb.id_estudante = ?`,
+        WHERE eb.id_estudante = ? AND eb.ativo_base=1`,
       [d.id_estudante]
     );
     if (!estRows.length) return res.status(404).json({ error: 'Estudante não encontrado' });
@@ -794,7 +794,7 @@ router.post('/baixa-frequencia/justificar', async (req, res, next) => {
     const d = schema.parse(req.body);
 
     const [estRows] = await conn.query(
-      `SELECT eb.id_escola FROM sipre_estudantes_base eb WHERE eb.id_estudante = ?`,
+      `SELECT eb.id_escola FROM sipre_estudantes_base eb WHERE eb.id_estudante = ? AND eb.ativo_base=1`,
       [d.id_estudante]
     );
     if (!estRows.length) return res.status(404).json({ error: 'Estudante não encontrado' });
@@ -828,7 +828,7 @@ router.post('/baixa-frequencia/justificar', async (req, res, next) => {
     } else {
       // Cria registro de "ausente" (default p/ baixa freq) com a justificativa
       const [eb] = await conn.query(
-        `SELECT * FROM sipre_estudantes_base WHERE id_estudante = ?`, [d.id_estudante]
+        `SELECT * FROM sipre_estudantes_base WHERE id_estudante = ? AND ativo_base=1`, [d.id_estudante]
       );
       await conn.query(
         `INSERT INTO sipre_registros_censo

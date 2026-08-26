@@ -42,7 +42,7 @@ export async function buscarDuplicidades(conn, dados) {
               eb.id_escola, eb.turma_original, e.nome_escola
          FROM sipre_estudantes_base eb
          JOIN sipre_escolas e ON e.id_escola = eb.id_escola
-        WHERE ${condicoesBase.join(' OR ')} LIMIT 30`,
+        WHERE eb.ativo_base=1 AND (${condicoesBase.join(' OR ')}) LIMIT 30`,
       paramsBase,
     );
     candidatos.push(...rows);

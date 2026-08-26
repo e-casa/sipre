@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -9,7 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { ArrowRight, CalendarDays, GitCompareArrows, Plus } from 'lucide-react';
+import { ArrowRight, CalendarDays, FileSpreadsheet, GitCompareArrows, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 
 type Rodada = {
@@ -19,6 +20,11 @@ type Rodada = {
   status: 'ativa' | 'encerrada';
   observacoes: string | null;
   total: number;
+  total_base: number;
+  arquivo_base: string | null;
+  base_importada_em: string | null;
+  total_duplicidades: number;
+  total_erros_base: number;
 };
 
 type RegistroComparado = {
@@ -26,7 +32,10 @@ type RegistroComparado = {
   nome_escola: string;
   turma_original: string | null;
   turma_informada_censo: string | null;
-  situacao_censo: string;
+  situacao_censo: string | null;
+  ano_escolaridade: string | null;
+  pcd_censo: string | null;
+  id_inep: string | null;
 };
 
 type Comparacao = {
@@ -37,29 +46,19 @@ type Comparacao = {
     novos: number;
     nao_localizados: number;
     sem_alteracao: number;
+    mudaram_escola: number;
+    mudaram_turma: number;
+    mudaram_ano: number;
+    mudaram_pcd: number;
   };
+  qualidade: Record<string, Record<string, number>>;
+  por_escola: Array<{ nome_escola: string; total_anterior: number; total_atual: number; novos: number; nao_localizados: number; saldo: number }>;
   itens: Array<{
     tipo: 'alterados' | 'novos' | 'nao_localizados' | 'sem_alteracao';
     alteracoes: string[];
     anterior: RegistroComparado | null;
     atual: RegistroComparado | null;
   }>;
-};
-
-const SITUACAO: Record<string, string> = {
-  presente: 'Presente',
-  ausente: 'Ausente',
-  baixa_frequencia: 'Baixa frequência',
-  faltas_consecutivas: 'Faltas consecutivas',
-  falta_muito: 'Frequência irregular',
-  nunca_frequentou: 'Nunca frequentou',
-  atendimento_domiciliar: 'Atendimento domiciliar',
-  desistente: 'Desistência',
-  abandono: 'Abandono',
-  remanejado_turma: 'Remanejado',
-  transferido_escola: 'Transferido',
-  transferido_rede: 'Transferido para outra rede',
-  transferencia_pendente: 'Transferência pendente',
 };
 
 function dataBR(data: string) {
@@ -79,7 +78,7 @@ export default function Rodadas() {
   const [busca, setBusca] = useState('');
   const [comparacao, setComparacao] = useState<Comparacao | null>(null);
   const [modal, setModal] = useState(false);
-  const [nome, setNome] = useState('2ª rodada presencial');
+  const [nome, setNome] = useState('3ª rodada presencial');
   const [dataReferencia, setDataReferencia] = useState(new Date().toISOString().slice(0, 10));
   const [observacoes, setObservacoes] = useState('');
   const [confirmado, setConfirmado] = useState(false);
@@ -109,6 +108,12 @@ export default function Rodadas() {
   }, [anterior, atual, tipo, busca]);
 
   const rodadaAtiva = useMemo(() => rodadas.find((rodada) => rodada.status === 'ativa'), [rodadas]);
+
+  function abrirNovaRodada() {
+    const numero = rodadas.length + 1;
+    setNome(`${numero}ª rodada presencial`);
+    setModal(true);
+  }
 
   async function iniciarRodada() {
     if (!confirmado) {
@@ -146,7 +151,10 @@ export default function Rodadas() {
           </h1>
           <p className="text-sm text-slate-500">Preserve cada coleta presencial e compare a evolução entre duas datas.</p>
         </div>
-        <Button onClick={() => setModal(true)}><Plus className="h-4 w-4 mr-2" /> Iniciar nova rodada</Button>
+        <div className="flex gap-2 flex-wrap">
+          <Button asChild variant="outline"><Link to="/importar"><FileSpreadsheet className="h-4 w-4 mr-2" /> Importar base</Link></Button>
+          <Button onClick={abrirNovaRodada}><Plus className="h-4 w-4 mr-2" /> Iniciar nova rodada</Button>
+        </div>
       </div>
 
       {rodadaAtiva && (
@@ -155,7 +163,8 @@ export default function Rodadas() {
             <div>
               <div className="text-xs font-medium uppercase tracking-wide text-blue-700">Rodada em andamento</div>
               <div className="text-lg font-semibold">{rodadaAtiva.nome}</div>
-              <div className="text-sm text-slate-600">Referência: {dataBR(rodadaAtiva.data_referencia)} · {rodadaAtiva.total} registros realizados</div>
+              <div className="text-sm text-slate-600">Referência: {dataBR(rodadaAtiva.data_referencia)} · {Number(rodadaAtiva.total_base || 0).toLocaleString('pt-BR')} estudantes na base · {rodadaAtiva.total} registros realizados</div>
+              {rodadaAtiva.arquivo_base && <div className="text-xs text-blue-700 mt-1">Arquivo: {rodadaAtiva.arquivo_base}</div>}
             </div>
             <Badge className="bg-blue-700 text-white">Ativa</Badge>
           </CardContent>
@@ -192,11 +201,21 @@ export default function Rodadas() {
               {comparacao && (
                 <>
                   <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                    <div className="rounded-lg border p-3"><div className="text-2xl font-bold">{comparacao.resumo.alterados}</div><div className="text-sm text-slate-500">com mudanças</div></div>
-                    <div className="rounded-lg border p-3"><div className="text-2xl font-bold text-emerald-700">{comparacao.resumo.novos}</div><div className="text-sm text-slate-500">novos na rodada</div></div>
-                    <div className="rounded-lg border p-3"><div className="text-2xl font-bold text-rose-700">{comparacao.resumo.nao_localizados}</div><div className="text-sm text-slate-500">não localizados</div></div>
-                    <div className="rounded-lg border p-3"><div className="text-2xl font-bold">{comparacao.resumo.sem_alteracao}</div><div className="text-sm text-slate-500">sem alteração</div></div>
+                    <Metric value={comparacao.resumo.total_anterior} label="estudantes na base anterior" />
+                    <Metric value={comparacao.resumo.total_atual} label="estudantes na base atual" tone="blue" />
+                    <Metric value={comparacao.resumo.novos} label="entraram na base" tone="green" />
+                    <Metric value={comparacao.resumo.nao_localizados} label="não estão na nova base" tone="red" />
+                    <Metric value={comparacao.resumo.mudaram_escola} label="mudaram de escola" tone="amber" />
+                    <Metric value={comparacao.resumo.mudaram_turma} label="mudaram de turma" />
+                    <Metric value={comparacao.resumo.mudaram_pcd} label="mudança em PcD" />
+                    <Metric value={comparacao.resumo.sem_alteracao} label="sem alteração cadastral" />
                   </div>
+
+                  {(Number(comparacao.qualidade[atual]?.duplicidade || 0) > 0 || Number(comparacao.qualidade[atual]?.erro || 0) > 0) && (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                      Qualidade da base atual: {Number(comparacao.qualidade[atual]?.duplicidade || 0)} duplicidade(s) e {Number(comparacao.qualidade[atual]?.erro || 0)} erro(s) preservados para conferência.
+                    </div>
+                  )}
 
                   <div className="grid gap-3 md:grid-cols-2">
                     <Input placeholder="Buscar estudante" value={busca} onChange={(e) => setBusca(e.target.value)} />
@@ -226,29 +245,43 @@ export default function Rodadas() {
                           </div>
                           {item.anterior && item.atual && (
                             <div className="mt-3 grid gap-3 md:grid-cols-[1fr_auto_1fr] text-sm">
-                              <div className="rounded bg-slate-50 p-3"><div className="text-xs text-slate-500">Antes</div><div>{SITUACAO[item.anterior.situacao_censo] || item.anterior.situacao_censo}</div><div>Turma {turma(item.anterior)}</div></div>
+                              <BaseResumo titulo="Antes" registro={item.anterior} />
                               <ArrowRight className="h-4 w-4 self-center text-slate-400 hidden md:block" />
-                              <div className="rounded bg-blue-50 p-3"><div className="text-xs text-blue-700">Agora</div><div>{SITUACAO[item.atual.situacao_censo] || item.atual.situacao_censo}</div><div>Turma {turma(item.atual)}</div></div>
+                              <BaseResumo titulo="Agora" registro={item.atual} atual />
                             </div>
                           )}
                           {item.anterior && !item.atual && (
                             <div className="mt-3 rounded bg-slate-50 p-3 text-sm">
                               <div className="text-xs font-medium text-slate-500">Dados da rodada anterior</div>
-                              <div>{SITUACAO[item.anterior.situacao_censo] || item.anterior.situacao_censo}</div>
+                              <div>{item.anterior.nome_escola}</div>
                               <div>Turma {turma(item.anterior)}</div>
+                              <div>{item.anterior.ano_escolaridade || 'Ano não informado'} · PcD: {item.anterior.pcd_censo === 'sim' ? 'Sim' : item.anterior.pcd_censo === 'nao' ? 'Não' : 'Não informado'}</div>
                             </div>
                           )}
                           {!item.anterior && item.atual && (
                             <div className="mt-3 rounded bg-emerald-50 p-3 text-sm">
                               <div className="text-xs font-medium text-emerald-700">Novo na rodada atual</div>
-                              <div>{SITUACAO[item.atual.situacao_censo] || item.atual.situacao_censo}</div>
+                              <div>{item.atual.nome_escola}</div>
                               <div>Turma {turma(item.atual)}</div>
+                              <div>{item.atual.ano_escolaridade || 'Ano não informado'} · PcD: {item.atual.pcd_censo === 'sim' ? 'Sim' : item.atual.pcd_censo === 'nao' ? 'Não' : 'Não informado'}</div>
                             </div>
                           )}
                         </div>
                       );
                     })}
                     {!comparacao.itens.length && <p className="py-8 text-center text-sm text-slate-500">Nenhum estudante neste filtro.</p>}
+                  </div>
+
+                  <div className="rounded-lg border overflow-hidden">
+                    <div className="bg-slate-50 px-4 py-3 font-medium">Variação por escola</div>
+                    <div className="max-h-80 overflow-auto">
+                      <table className="w-full text-sm">
+                        <thead className="sticky top-0 bg-white"><tr className="border-b"><th className="p-2 text-left">Escola</th><th className="p-2 text-right">Antes</th><th className="p-2 text-right">Agora</th><th className="p-2 text-right">Saldo</th></tr></thead>
+                        <tbody>{comparacao.por_escola.map((escola) => (
+                          <tr key={escola.nome_escola} className="border-b last:border-0"><td className="p-2">{escola.nome_escola}</td><td className="p-2 text-right">{escola.total_anterior}</td><td className="p-2 text-right">{escola.total_atual}</td><td className={`p-2 text-right font-medium ${escola.saldo > 0 ? 'text-emerald-700' : escola.saldo < 0 ? 'text-rose-700' : ''}`}>{escola.saldo > 0 ? '+' : ''}{escola.saldo}</td></tr>
+                        ))}</tbody>
+                      </table>
+                    </div>
                   </div>
                 </>
               )}
@@ -280,6 +313,23 @@ export default function Rodadas() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+function Metric({ value, label, tone = 'slate' }: { value: number; label: string; tone?: 'slate' | 'blue' | 'green' | 'amber' | 'red' }) {
+  const color = { slate: 'text-slate-900', blue: 'text-blue-700', green: 'text-emerald-700', amber: 'text-amber-700', red: 'text-rose-700' }[tone];
+  return <div className="rounded-lg border bg-white p-3"><div className={`text-2xl font-bold ${color}`}>{Number(value).toLocaleString('pt-BR')}</div><div className="text-xs text-slate-500">{label}</div></div>;
+}
+
+function BaseResumo({ titulo, registro, atual = false }: { titulo: string; registro: RegistroComparado; atual?: boolean }) {
+  const pcd = registro.pcd_censo === 'sim' ? 'Sim' : registro.pcd_censo === 'nao' ? 'Não' : 'Não informado';
+  return (
+    <div className={`rounded p-3 ${atual ? 'bg-blue-50' : 'bg-slate-50'}`}>
+      <div className={`text-xs ${atual ? 'text-blue-700' : 'text-slate-500'}`}>{titulo}</div>
+      <div>{registro.nome_escola}</div>
+      <div>{registro.ano_escolaridade || 'Ano não informado'} · Turma {turma(registro)}</div>
+      <div>PcD: {pcd}</div>
     </div>
   );
 }

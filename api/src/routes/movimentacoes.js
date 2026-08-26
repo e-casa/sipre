@@ -38,7 +38,7 @@ router.post('/', async (req, res, next) => {
   const conn = await pool.getConnection();
   try {
     const dados = movimentoSchema.parse(req.body);
-    const [rows] = await conn.query(`SELECT * FROM sipre_estudantes_base WHERE id_estudante = ?`, [dados.id_estudante]);
+    const [rows] = await conn.query(`SELECT * FROM sipre_estudantes_base WHERE id_estudante = ? AND ativo_base=1`, [dados.id_estudante]);
     if (!rows.length) return res.status(404).json({ error: 'Estudante não encontrado' });
     const estudante = rows[0];
     if (!await podeAcessar(req.user, estudante.id_escola)) {
@@ -149,7 +149,7 @@ router.post('/', async (req, res, next) => {
 
 router.get('/:id_estudante', async (req, res, next) => {
   try {
-    const [estudantes] = await pool.query(`SELECT id_escola FROM sipre_estudantes_base WHERE id_estudante = ?`, [req.params.id_estudante]);
+    const [estudantes] = await pool.query(`SELECT id_escola FROM sipre_estudantes_base WHERE id_estudante = ? AND ativo_base=1`, [req.params.id_estudante]);
     if (!estudantes.length) return res.status(404).json({ error: 'Estudante não encontrado' });
     if (!await podeAcessar(req.user, estudantes[0].id_escola)) {
       return res.status(403).json({ error: 'Acesso negado' });
